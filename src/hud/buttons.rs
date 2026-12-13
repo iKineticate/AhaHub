@@ -15,28 +15,41 @@
 //! The final on-screen order is sorted by the **measured** pixel width of each
 //! row (main + badge), reported back from the UI. See `src/main.rs`.
 
-use strum::{EnumIter, EnumString, IntoEnumIterator, IntoStaticStr};
-
-/// Fixed badge colors.
-const BLUE: (u8, u8, u8) = (0x4d, 0x9d, 0xff);
-const RED: (u8, u8, u8) = (0xff, 0x5c, 0x5c);
-const ORANGE: (u8, u8, u8) = (0xff, 0x8a, 0x3d);
+use strum::{EnumIter, EnumProperty, EnumString, IntoEnumIterator, IntoStaticStr};
 
 /// Stable id for every button; its variant name is the string the UI sends back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr, EnumProperty)]
 pub enum ButtonId {
+    #[strum(props(Name = "Window", Badge = "Focus", BadgeColor = "Orange"))]
     WindowFocus,
+    #[strum(props(Name = "Window", Badge = "Minimize", BadgeColor = "Green"))]
     WindowMinimize,
+    #[strum(props(Name = "Window", Badge = "Maximize", BadgeColor = "Red"))]
     WindowMaximize,
+    #[strum(props(Name = "Window", Badge = "Top", BadgeColor = "Orange"))]
     WindowsTop,
+    #[strum(props(Name = "Window", Badge = "Transparent", BadgeColor = "Green"))]
     WindowsTransparent,
+    #[strum(props(Name = "Window", Badge = "Overlay", BadgeColor = "Red"))]
     WindowsOverlay,
+    Keycast,
     Terminal,
     Alacritty,
     Gradient,
     Hide,
     Settings,
     Exit,
+}
+
+/// Fixed badge colors.
+#[derive(EnumString, EnumProperty)]
+enum BadgeColor {
+    #[strum(props(Red = "255", Green = "92", Blue = "92"))]
+    Red,
+    #[strum(props(Red = "255", Green = "138", Blue = "61"))]
+    Orange,
+    #[strum(props(Red = "77", Green = "255", Blue = "157"))]
+    Green,
 }
 
 /// An optional secondary text with a fixed color, shown on the right.
@@ -65,7 +78,6 @@ pub enum Action {
     Quit,
     /// Switch to the next gradient colour scheme.
     NextScheme,
-
     /// Toggle always-on-top on the focused window.
     ToggleTopmost,
 }
@@ -88,68 +100,27 @@ impl ButtonId {
 
     /// Main text (gradient-colored).
     pub fn label(self) -> &'static str {
-        match self {
-            ButtonId::WindowsTop => "Window",
-            ButtonId::WindowsTransparent => "Window",
-            ButtonId::WindowsOverlay => "Window",
-            ButtonId::WindowMinimize => "Window",
-            ButtonId::WindowMaximize => "Window",
-            ButtonId::Terminal => "Terminal",
-            ButtonId::Alacritty => "Alacritty",
-            ButtonId::WindowFocus => "Window",
-            ButtonId::Gradient => "Gradient",
-            ButtonId::Hide => "Hide",
-            ButtonId::Settings => "Settings",
-            ButtonId::Exit => "Exit",
-        }
+        self.get_str("Name").unwrap_or_else(|| self.code())
     }
 
     /// Optional fixed-color secondary text shown on the right of the button.
     pub fn badge(self) -> Option<Badge> {
-        match self {
-            ButtonId::WindowFocus => Some(Badge {
-                text: "Focus",
-                color: ORANGE,
-            }),
-            ButtonId::WindowsTop => Some(Badge {
-                text: "Top",
-                color: ORANGE,
-            }),
-            ButtonId::WindowsTransparent => Some(Badge {
-                text: "Transparent",
-                color: BLUE,
-            }),
-            ButtonId::WindowsOverlay => Some(Badge {
-                text: "Overlay",
-                color: BLUE,
-            }),
-            ButtonId::WindowMinimize => Some(Badge {
-                text: "Minimize",
-                color: RED,
-            }),
-            ButtonId::WindowMaximize => Some(Badge {
-                text: "Maximize",
-                color: ORANGE,
-            }),
-            _ => None,
-        }
+        let text = self.get_str("Badge")?;
+        let badge_color = self.get_str("BadgeColor")?.parse::<BadgeColor>().ok()?;
+        let r = badge_color.get_str("Red")?.parse::<u8>().ok()?;
+        let g = badge_color.get_str("Green")?.parse::<u8>().ok()?;
+        let b = badge_color.get_str("Blue")?.parse::<u8>().ok()?;
+        let color = (r, g, b);
+        Some(Badge { text, color })
     }
 
     /// Runs the button's action. Wire the real feature for each id here.
     pub fn run(self) -> Action {
         match self {
-            ButtonId::Exit => return Action::Quit,
             ButtonId::WindowsTop => return Action::ToggleTopmost,
-            ButtonId::WindowsTransparent => log::info!("[action] Window Transparent"),
-            ButtonId::WindowsOverlay => log::info!("[action] Window Overlay"),
-            ButtonId::WindowMinimize => log::info!("[action] Window Minimize"),
-            ButtonId::WindowMaximize => log::info!("[action] Window Maximize"),
-            ButtonId::Terminal => log::info!("[action] Terminal"),
-            ButtonId::Alacritty => log::info!("[action] Terminal Alacritty"),
-            ButtonId::WindowFocus => log::info!("[action] Window Focus"),
             ButtonId::Gradient => return Action::NextScheme,
-            ButtonId::Hide => log::info!("[action] Hide"),
-            ButtonId::Settings => log::info!("[action] Settings"),
+            ButtonId::Exit => return Action::Quit,
+            _ => log::info!("[action] {:?}", self),
         }
         Action::Continue
     }

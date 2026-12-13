@@ -2,9 +2,11 @@
 // console so logs stay visible while working on the overlay.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod single_instance;
-mod uiaccess;
-mod view;
+mod app;
+mod hud;
+mod keycast;
+mod settings;
+mod slint_window;
 mod window;
 
 use std::cell::{Cell, RefCell};
@@ -14,9 +16,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use slint::{ComponentHandle, Image, Timer, TimerMode, VecModel};
-
-use single_instance::SingleInstance;
-use uiaccess::prepare_uiaccess_token;
 
 slint::include_modules!();
 
@@ -28,39 +27,18 @@ const SCREEN_MARGIN: i32 = 16;
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    // Single instance first, then the UIAccess relaunch. The relaunch spawns a
-    // child that must be able to create the mutex itself, so the guard is
-    // released while it is spawned and re-taken if the relaunch does not happen
-    // (e.g. it failed and we keep running in this process).
-    let _single_instance = {
-        let mut guard = SingleInstance::new()?;
-        let needs_relaunch = !uiaccess::check_for_ui_access().unwrap_or(false);
-        if needs_relaunch {
-            guard.release();
-        }
-
-        // Windows "super always-on-top": give the window a UIAccess token so it
-        // can stay above full-screen and other topmost windows.
-        let _uiaccess_token =
-            prepare_uiaccess_token().inspect(|_| log::info!("successful acquisition of Uiaccess"));
-
-        if needs_relaunch {
-            SingleInstance::new()?
-        } else {
-            guard
-        }
-    };
+    let _single_instance = app::claim_single_instance()?;
 
     // Showing the HUD activates it once (its no-activate style is applied a
     // moment later), so remember what had the focus and give it back.
-    let focus_before_hud = window::get_foreground_window();
+    let focus_before_hud = window::focus::foreground_window();
 
     let ui = MainWindow::new()?;
 
     // Build the button model. The initial order is a rough guess; the real
     // order is computed from measured pixel widths further down.
-    let defs = view::sorted_buttons();
-    let rows: Vec<ButtonData> = defs.iter().map(|button| view::to_row(button)).collect();
+    let defs = hud::sorted_buttons();
+    let rows: Vec<ButtonData> = defs.iter().map(|button| hud::to_row(button)).collect();
     let model = Rc::new(VecModel::from(rows));
     ui.set_buttons(model.clone().into());
 
@@ -94,7 +72,7 @@ fn main() -> Result<()> {
             }
             width_sort_done.set(true);
 
-            let mut ordered: Vec<&view::ButtonDef> = defs.iter().collect();
+            let mut ordered: Vec<&hud::ButtonDef> = defs.iter().collect();
             let measured_widths = measured_by_code.borrow();
             ordered.sort_by(|a, b| {
                 let width_a = measured_widths.get(a.id.code()).copied().unwrap_or(0.0);
@@ -104,11 +82,11 @@ fn main() -> Result<()> {
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
             let new_rows: Vec<ButtonData> =
-                ordered.iter().map(|button| view::to_row(button)).collect();
+                ordered.iter().map(|button| hud::to_row(button)).collect();
             let masks: Vec<Image> = ordered
                 .iter()
                 .map(|button| {
-                    view::make_glow_mask(
+                    hud::make_glow_mask(
                         measured_widths
                             .get(button.id.code())
                             .copied()
@@ -146,15 +124,15 @@ fn main() -> Result<()> {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            let Some(id) = view::ButtonId::from_code(&code) else {
+            let Some(id) = hud::ButtonId::from_code(&code) else {
                 return;
             };
 
             match id.run() {
-                view::Action::Quit => {
+                hud::Action::Quit => {
                     let _ = slint::quit_event_loop();
                 }
-                view::Action::NextScheme => {
+                hud::Action::NextScheme => {
                     let theme = ui.global::<Theme>();
                     let count = theme.get_scheme_count().max(1);
                     let next = (theme.get_scheme() + 1) % count;
@@ -162,8 +140,8 @@ fn main() -> Result<()> {
                     log::info!("gradient scheme -> {next}");
                 }
 
-                view::Action::ToggleTopmost => {
-                    match view::window_handle(&ui)
+                hud::Action::ToggleTopmost => {
+                    match slint_window::to_hwnd(&ui)
                         .and_then(window::toggle_topmost_of_focused_window)
                     {
                         Ok(true) => log::info!("focused window is now always-on-top"),
@@ -173,7 +151,7 @@ fn main() -> Result<()> {
                         Err(e) => log::warn!("cannot toggle topmost: {e}"),
                     }
                 }
-                view::Action::Continue => {}
+                hud::Action::Continue => {}
             }
         }
     });
@@ -187,12 +165,12 @@ fn main() -> Result<()> {
         Duration::from_millis(50),
         move || {
             if let Some(ui) = weak.upgrade() {
-                match view::window_handle(&ui) {
+                match slint_window::to_hwnd(&ui) {
                     Ok(hud_window) => {
-                        if let Err(e) = window::initialize_overlay(hud_window) {
+                        if let Err(e) = window::make_overlay(hud_window) {
                             log::error!("overlay initialize failed: {e}");
                         }
-                        if let Err(e) = window::dock_right(hud_window, SCREEN_MARGIN) {
+                        if let Err(e) = hud::dock_right(hud_window, SCREEN_MARGIN) {
                             log::error!("overlay dock failed: {e}");
                         }
                     }
@@ -200,7 +178,7 @@ fn main() -> Result<()> {
                 }
                 // The HUD was activated when it was shown; the no-activate style
                 // is applied now, so hand the focus back to whatever had it.
-                window::restore_foreground(focus_before_hud);
+                window::focus::restore_foreground(focus_before_hud);
             }
         },
     );
@@ -226,10 +204,10 @@ fn main() -> Result<()> {
     let redock = Timer::default();
     redock.start(TimerMode::Repeated, Duration::from_millis(250), move || {
         if let Some(ui) = weak.upgrade() {
-            let Ok(hud_window) = view::window_handle(&ui) else {
+            let Ok(hud_window) = slint_window::to_hwnd(&ui) else {
                 return;
             };
-            if let Err(e) = window::ensure_docked(hud_window, SCREEN_MARGIN) {
+            if let Err(e) = hud::ensure_docked(hud_window, SCREEN_MARGIN) {
                 log::error!("overlay re-dock failed: {e}");
             }
             // Another window can be raised above the HUD between clicks (a game
