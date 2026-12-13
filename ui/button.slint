@@ -116,11 +116,21 @@ export component HoverButton inherits Rectangle {
         height: parent.height + 2 * glow-margin;
         source: root.glow-image;
         image-fit: fill;
+        // The colour field is defined in window coordinates, so the halo has to
+        // be sampled at *its own* corners, not the row's: this quad is
+        // `2 * glow-margin` larger than the row, and reusing the row's stops
+        // stretched the field over the halo by (width + height) / row diagonal.
+        property <float> gu0: (root.x + self.x) / paper-width;
+        property <float> gv0: (root.y + self.y) / paper-height;
+        property <float> guc: (root.x + self.x + self.width / 2) / paper-width;
+        property <float> gvc: (root.y + self.y + self.height / 2) / paper-height;
+        property <float> gu1: (root.x + self.x + self.width) / paper-width;
+        property <float> gv1: (root.y + self.y + self.height) / paper-height;
         colorize: @linear-gradient(
             135deg,
-            Theme.paper-color-alpha(u0, v0, flow-time, root.glow-gain, root.scheme) 0%,
-            Theme.paper-color-alpha(uc, vc, flow-time, root.glow-gain, root.scheme) 50%,
-            Theme.paper-color-alpha(u1, v1, flow-time, root.glow-gain, root.scheme) 100%
+            Theme.paper-color-alpha(gu0, gv0, flow-time, root.glow-gain, root.scheme) 0%,
+            Theme.paper-color-alpha(guc, gvc, flow-time, root.glow-gain, root.scheme) 50%,
+            Theme.paper-color-alpha(gu1, gv1, flow-time, root.glow-gain, root.scheme) 100%
         );
     }
 
