@@ -180,6 +180,36 @@ export component HoverButton inherits Rectangle {
         background: root.badge-color;
     }
 
+    // Two 1px shadows, one dark and one light, both tinted with the row's own
+    // colour. A single dark shadow only helps on light backdrops: on a dark game
+    // or a dark page there is nothing to darken. With the pair, whichever edge
+    // contrasts with the backdrop carries the glyphs and the other one fades
+    // into it, so the text stays readable over light pages, dark games and mid
+    // tones alike.
+    label-shadow-light := Text {
+        x: 13px;
+        y: (parent.height - self.preferred-height) / 2 - 1px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.text;
+        color: root.text-c1.brighter(0.8).transparentize(0.75);
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    label-shadow-dark := Text {
+        x: 15px;
+        y: (parent.height - self.preferred-height) / 2 + 1px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.text;
+        color: root.text-c1.darker(1.6).transparentize(0.8);
+        font-size: 14px;
+        font-weight: 700;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
     label := Text {
         x: 14px;
         y: (parent.height - self.preferred-height) / 2;
@@ -199,7 +229,7 @@ export component HoverButton inherits Rectangle {
         width: self.preferred-width;
         height: self.preferred-height;
         text: root.badge-text;
-        color: root.badge-color;
+        color: root.badge-color.transparentize(0.1);
         font-size: 12px;
         font-weight: 700;
         horizontal-alignment: right;
