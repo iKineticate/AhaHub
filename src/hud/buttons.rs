@@ -22,8 +22,6 @@ use strum::{EnumIter, EnumProperty, EnumString, IntoEnumIterator, IntoStaticStr}
 pub enum ButtonId {
     #[strum(props(Name = "Window", Badge = "Focus", BadgeColor = "Orange"))]
     WindowFocus,
-    #[strum(props(Name = "Window", Badge = "Minimize", BadgeColor = "Green"))]
-    WindowMinimize,
     #[strum(props(Name = "Window", Badge = "Maximize", BadgeColor = "Red"))]
     WindowMaximize,
     #[strum(props(Name = "Window", Badge = "Top", BadgeColor = "Orange"))]
@@ -56,7 +54,6 @@ enum BadgeColor {
 #[derive(Debug, Clone)]
 pub struct Badge {
     pub text: &'static str,
-    /// Fixed RGB color, independent of the flowing gradient.
     pub color: (u8, u8, u8),
 }
 
@@ -64,9 +61,7 @@ pub struct Badge {
 #[derive(Debug, Clone)]
 pub struct ButtonDef {
     pub id: ButtonId,
-    /// Main text, rendered with the flowing gradient.
     pub label: &'static str,
-    /// Secondary text with a fixed color, shown on the right.
     pub badge: Option<Badge>,
 }
 
@@ -80,6 +75,10 @@ pub enum Action {
     NextScheme,
     /// Toggle always-on-top on the focused window.
     ToggleTopmost,
+    /// Open Alacritty with its default configuration.
+    LaunchAlacritty,
+    /// Open a terminal running PowerShell.
+    LaunchTerminal,
 }
 
 impl ButtonId {
@@ -120,6 +119,8 @@ impl ButtonId {
             ButtonId::WindowsTop => return Action::ToggleTopmost,
             ButtonId::Gradient => return Action::NextScheme,
             ButtonId::Exit => return Action::Quit,
+            ButtonId::Alacritty => return Action::LaunchAlacritty,
+            ButtonId::Terminal => return Action::LaunchTerminal,
             _ => log::info!("[action] {:?}", self),
         }
         Action::Continue

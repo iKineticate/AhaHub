@@ -5,6 +5,7 @@
 mod app;
 mod hud;
 mod keycast;
+mod launcher;
 mod settings;
 mod slint_window;
 mod window;
@@ -151,6 +152,14 @@ fn main() -> Result<()> {
                         Err(e) => log::warn!("cannot toggle topmost: {e}"),
                     }
                 }
+                hud::Action::LaunchAlacritty => match launcher::launch_alacritty() {
+                    Ok(()) => log::info!("Alacritty launched"),
+                    Err(e) => log::warn!("cannot launch Alacritty: {e}"),
+                },
+                hud::Action::LaunchTerminal => match launcher::launch_powershell() {
+                    Ok(()) => log::info!("terminal launched"),
+                    Err(e) => log::warn!("cannot launch the terminal: {e}"),
+                },
                 hud::Action::Continue => {}
             }
         }
