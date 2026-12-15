@@ -9,9 +9,10 @@
 //! ring.
 //!
 //! Z-order: each band is placed directly *below* its target with
-//! `SetWindowPos(band, target, ...)`. It never sets `WS_EX_TOPMOST` itself: for a
-//! target that is already topmost, inserting the band under it puts the band
-//! right where it belongs.
+//! `SetWindowPos(band, target, ...)`. Because the target is topmost, the band
+//! ends up in the topmost band too — above other topmost windows, right under
+//! its own window. `detach` hides the bands before the window is unpinned, so
+//! they never linger above it.
 
 mod colors;
 mod render;
@@ -55,6 +56,10 @@ const TICK: Duration = Duration::from_millis(33);
 /// Windows the HUD has pinned, as raw addresses (an HWND is not Send).
 static TRACKED_WINDOWS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static THREAD_STARTED: OnceLock<()> = OnceLock::new();
+
+/// Band windows by target address (HWND is not Send), so `detach` can hide a
+/// border at once — before the target loses its topmost state.
+static BAND_WINDOWS: Mutex<Vec<(isize, [isize; 4])>> = Mutex::new(Vec::new());
 
 /// Set by the position hook when a tracked window moved, so the bands can
 /// follow before the next animation tick.
@@ -101,11 +106,24 @@ pub fn attach(target: HWND) {
     });
 }
 
-/// Stops tracking `target`; its border disappears on the next tick.
+/// Stops tracking `target` and hides its border at once; the band windows are
+/// destroyed on the next border tick.
 pub fn detach(target: HWND) {
+    let address = target.0 as isize;
     if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
-        let address = target.0 as isize;
         targets.retain(|&candidate| candidate != address);
+    }
+    let bands = BAND_WINDOWS.lock().ok().and_then(|mut open| {
+        open.iter()
+            .position(|(candidate, _)| *candidate == address)
+            .map(|index| open.swap_remove(index).1)
+    });
+    if let Some(bands) = bands {
+        for band in bands {
+            unsafe {
+                let _ = ShowWindow(to_hwnd(band), SW_HIDE);
+            }
+        }
     }
 }
 
@@ -150,8 +168,17 @@ fn border_thread() {
         // A tracked window moved: follow it now. A move needs no redraw, only
         // a size change does, so this stays cheap even during a drag.
         if POSITION_DIRTY.swap(false, Ordering::AcqRel) {
+            let tracked = TRACKED_WINDOWS
+                .lock()
+                .map(|targets| targets.clone())
+                .unwrap_or_default();
             let corners = colors::corners(start.elapsed().as_secs_f32());
-            for border in borders.values_mut() {
+            for (address, border) in borders.iter_mut() {
+                // An untracked border is destroyed on the next tick; don't put
+                // its bands back above the (just unpinned) window in the meantime.
+                if !tracked.contains(address) {
+                    continue;
+                }
                 if border.position_bands() {
                     border.draw_bands(corners);
                 }
@@ -296,6 +323,17 @@ impl Border {
             }
             return None;
         }
+        if let Ok(mut open) = BAND_WINDOWS.lock() {
+            open.push((
+                target.0 as isize,
+                [
+                    bands[0].window.0 as isize,
+                    bands[1].window.0 as isize,
+                    bands[2].window.0 as isize,
+                    bands[3].window.0 as isize,
+                ],
+            ));
+        }
         Some(Self {
             target,
             bands,
@@ -391,6 +429,10 @@ impl Border {
     }
 
     fn destroy(&self) {
+        if let Ok(mut open) = BAND_WINDOWS.lock() {
+            let address = self.target.0 as isize;
+            open.retain(|(candidate, _)| *candidate != address);
+        }
         for band in &self.bands {
             unsafe {
                 let _ = DestroyWindow(band.window);

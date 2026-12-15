@@ -23,6 +23,12 @@ use windows::Win32::Foundation::HWND;
 /// Toggles always-on-top on the focused window and reports the new state
 /// (`true` = now topmost). The focus is restored afterwards, so clicking a HUD
 /// row never leaves the desktop in a different state.
+///
+/// The border follows the same toggle: it is attached when the window becomes
+/// topmost and detached *before* the window stops being topmost. The band
+/// windows are topmost too (they sit directly below the target), so if they were
+/// still visible after the window dropped out of the topmost band they would
+/// paint over the window until the border thread destroyed them.
 pub fn toggle_topmost_of_focused_window(hud_window: HWND) -> Result<(HWND, bool), String> {
     apply_to_focused_window(hud_window, |focused_window| {
         // The guard only protects the "pin" direction: a window that fills the
@@ -36,8 +42,13 @@ pub fn toggle_topmost_of_focused_window(hud_window: HWND) -> Result<(HWND, bool)
                     "focused window is {window_size:?} and fills the screen"
                 ));
             }
+        } else {
+            border::detach(focused_window);
         }
         let becomes_topmost = topmost::toggle_topmost(focused_window)?;
+        if becomes_topmost {
+            border::attach(focused_window);
+        }
         Ok((focused_window, becomes_topmost))
     })
 }

@@ -145,12 +145,10 @@ fn main() -> Result<()> {
                     match slint_window::to_hwnd(&ui)
                         .and_then(window::toggle_topmost_of_focused_window)
                     {
-                        Ok((pinned_window, true)) => {
-                            window::border::attach(pinned_window);
+                        Ok((_, true)) => {
                             log::info!("focused window is now always-on-top, border added");
                         }
-                        Ok((pinned_window, false)) => {
-                            window::border::detach(pinned_window);
+                        Ok((_, false)) => {
                             log::info!("focused window is no longer always-on-top, border removed");
                         }
                         Err(e) => log::warn!("cannot toggle topmost: {e}"),
