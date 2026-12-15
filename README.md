@@ -6,10 +6,6 @@ A visual-effects Windows HUD with window management and more.
 
 ![The HUD](screenshots/overlay-glow-idle.png)
 
-Pinning a window with **Window / Top** wraps it in a flowing gradient border:
-
-![Border around a pinned window](screenshots/border-normal.png)
-
 ## Requirements
 
 - Windows 10 or 11

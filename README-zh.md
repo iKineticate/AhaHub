@@ -6,10 +6,6 @@
 
 ![界面效果](screenshots/overlay-glow-idle.png)
 
-用 **Window / Top** 置顶窗口后，窗口周围会出现一圈流动的渐变边框：
-
-![置顶窗口的渐变边框](screenshots/border-normal.png)
-
 ## 环境要求
 
 - Windows 10 或 11
