@@ -171,6 +171,31 @@ export component HoverButton inherits Rectangle {
         text-c2 100%
     );
 
+    // ---- badge (secondary text) ----
+    // A fixed two-tone gradient around the badge's own colour keeps its meaning
+    // while giving it a sheen. Hovering lifts all three stops slightly.
+    property <color> badge-c0: hovered ? root.badge-color.brighter(0.85) : root.badge-color.brighter(0.55);
+    property <color> badge-c1: hovered ? root.badge-color.brighter(0.15) : root.badge-color;
+    property <color> badge-c2: hovered ? root.badge-color : root.badge-color.darker(0.15);
+    animate badge-c0 {
+        duration: 150ms;
+        easing: ease-out;
+    }
+    animate badge-c1 {
+        duration: 150ms;
+        easing: ease-out;
+    }
+    animate badge-c2 {
+        duration: 150ms;
+        easing: ease-out;
+    }
+    property <brush> badge-brush: @linear-gradient(
+        135deg,
+        badge-c0 0%,
+        badge-c1 50%,
+        badge-c2 100%
+    );
+
     // ---- badge underline (hover) ----
     // Drawn in from the badge's right edge toward the left while the row is
     // hovered; it retracts to the right when the mouse leaves.
@@ -187,7 +212,7 @@ export component HoverButton inherits Rectangle {
         width: root.underline-w;
         height: 1.5px;
         border-radius: 1px;
-        background: root.badge-color;
+        background: root.badge-brush;
     }
 
     // Two 1px shadows, one dark and one light, both tinted with the row's own
@@ -233,15 +258,47 @@ export component HoverButton inherits Rectangle {
         vertical-alignment: center;
     }
 
+    // Badge shadows: the label's light/dark 1px pair, tinted with the badge's
+    // own colour instead of the flowing gradient.
+    badge-shadow-light := Text {
+        x: parent.width - 14px - self.width - 1px;
+        y: (parent.height - self.preferred-height) / 2 - 1px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.badge-text;
+        color: root.badge-color.brighter(0.7).transparentize(0.65);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        visible: root.has-badge;
+    }
+    badge-shadow-dark := Text {
+        x: parent.width - 14px - self.width + 1px;
+        y: (parent.height - self.preferred-height) / 2 + 1px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        text: root.badge-text;
+        color: root.badge-color.darker(1.6).transparentize(0.7);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.8px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        visible: root.has-badge;
+    }
+
     badge-label := Text {
         x: parent.width - 14px - self.width;
         y: (parent.height - self.preferred-height) / 2;
         width: self.preferred-width;
         height: self.preferred-height;
         text: root.badge-text;
-        color: root.badge-color.transparentize(0.1);
-        font-size: 12px;
+        color: root.badge-brush;
+        font-size: 11px;
         font-weight: 700;
+        letter-spacing: 0.8px;
         horizontal-alignment: right;
         vertical-alignment: center;
         visible: root.has-badge;

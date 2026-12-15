@@ -9,10 +9,12 @@ pub fn to_row(button: &ButtonDef) -> ButtonData {
     ButtonData {
         code: button.id.code().into(),
         label: button.label.into(),
+        // The badge is a small-caps style label: uppercased here so the UI gets
+        // final text (and measures the right width).
         badge_text: button
             .badge
             .as_ref()
-            .map(|badge| badge.text)
+            .map(|badge| badge.text.to_uppercase())
             .unwrap_or_default()
             .into(),
         badge_color: button
