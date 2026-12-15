@@ -22,7 +22,7 @@ pub fn launch_alacritty() -> Result<(), String> {
 ///
 /// Windows Terminal is preferred when present because it is the modern host;
 /// the classic console host is the fallback.
-pub fn launch_powershell() -> Result<(), String> {    
+pub fn launch_powershell() -> Result<(), String> {
     if spawn("wt.exe", &["pwsh.exe"]).is_ok() {
         return Ok(());
     }
@@ -32,6 +32,11 @@ pub fn launch_powershell() -> Result<(), String> {
     }
 
     spawn("powershell.exe", &[]).map_err(|e| format!("powershell: {e}"))
+}
+
+/// Opens File Explorer at its default view.
+pub fn launch_explorer() -> Result<(), String> {
+    spawn("explorer.exe", &[]).map_err(|e| format!("explorer: {e}"))
 }
 
 /// Starts `program` detached, in its own console window.

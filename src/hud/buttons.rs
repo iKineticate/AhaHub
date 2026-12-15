@@ -32,6 +32,7 @@ pub enum ButtonId {
     WindowsOverlay,
     Keycast,
     Terminal,
+    Explorer,
     Alacritty,
     Gradient,
     Hide,
@@ -79,6 +80,8 @@ pub enum Action {
     LaunchAlacritty,
     /// Open a terminal running PowerShell.
     LaunchTerminal,
+    /// Open File Explorer.
+    LaunchExplorer,
 }
 
 impl ButtonId {
@@ -121,6 +124,7 @@ impl ButtonId {
             ButtonId::Exit => return Action::Quit,
             ButtonId::Alacritty => return Action::LaunchAlacritty,
             ButtonId::Terminal => return Action::LaunchTerminal,
+            ButtonId::Explorer => return Action::LaunchExplorer,
             _ => log::info!("[action] {:?}", self),
         }
         Action::Continue

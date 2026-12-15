@@ -7,6 +7,7 @@
 //! Every function here takes an `HWND`; turning a Slint window into one is the
 //! job of `crate::slint_window::to_hwnd`, so this module never depends on Slint.
 
+pub mod border;
 pub mod focus;
 mod overlay;
 mod size;
@@ -22,7 +23,7 @@ use windows::Win32::Foundation::HWND;
 /// Toggles always-on-top on the focused window and reports the new state
 /// (`true` = now topmost). The focus is restored afterwards, so clicking a HUD
 /// row never leaves the desktop in a different state.
-pub fn toggle_topmost_of_focused_window(hud_window: HWND) -> Result<bool, String> {
+pub fn toggle_topmost_of_focused_window(hud_window: HWND) -> Result<(HWND, bool), String> {
     apply_to_focused_window(hud_window, |focused_window| {
         // The guard only protects the "pin" direction: a window that fills the
         // screen has nothing left to be raised above. Un-pinning is always
@@ -36,7 +37,8 @@ pub fn toggle_topmost_of_focused_window(hud_window: HWND) -> Result<bool, String
                 ));
             }
         }
-        topmost::toggle_topmost(focused_window)
+        let becomes_topmost = topmost::toggle_topmost(focused_window)?;
+        Ok((focused_window, becomes_topmost))
     })
 }
 

@@ -145,9 +145,13 @@ fn main() -> Result<()> {
                     match slint_window::to_hwnd(&ui)
                         .and_then(window::toggle_topmost_of_focused_window)
                     {
-                        Ok(true) => log::info!("focused window is now always-on-top"),
-                        Ok(false) => {
-                            log::info!("focused window is no longer always-on-top")
+                        Ok((pinned_window, true)) => {
+                            window::border::attach(pinned_window);
+                            log::info!("focused window is now always-on-top, border added");
+                        }
+                        Ok((pinned_window, false)) => {
+                            window::border::detach(pinned_window);
+                            log::info!("focused window is no longer always-on-top, border removed");
                         }
                         Err(e) => log::warn!("cannot toggle topmost: {e}"),
                     }
@@ -159,6 +163,10 @@ fn main() -> Result<()> {
                 hud::Action::LaunchTerminal => match launcher::launch_powershell() {
                     Ok(()) => log::info!("terminal launched"),
                     Err(e) => log::warn!("cannot launch the terminal: {e}"),
+                },
+                hud::Action::LaunchExplorer => match launcher::launch_explorer() {
+                    Ok(()) => log::info!("File Explorer launched"),
+                    Err(e) => log::warn!("cannot launch File Explorer: {e}"),
                 },
                 hud::Action::Continue => {}
             }

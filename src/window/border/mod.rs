@@ -1,0 +1,508 @@
+//! A gradient border around the window the HUD pinned.
+//!
+//! The border runs on its own thread with its own message pump and Direct2D
+//! render targets. It is split into four thin *band* windows (top, bottom, left,
+//! right) instead of one window the size of the target: DWM re-composites a
+//! window whenever its content changes, so a full-size transparent window
+//! repainting at 30 Hz costs DWM several percent of GPU time even though only a
+//! thin ring is visible. Four bands keep the repainted area proportional to the
+//! ring.
+//!
+//! Z-order: each band is placed directly *below* its target with
+//! `SetWindowPos(band, target, ...)`. It never sets `WS_EX_TOPMOST` itself: for a
+//! target that is already topmost, inserting the band under it puts the band
+//! right where it belongs.
+
+mod colors;
+mod render;
+mod window;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Direct2D::ID2D1Factory;
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CHILDID_SELF, DestroyWindow, DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, GetSystemMetrics,
+    IsIconic, IsWindow, IsWindowVisible, MSG, MsgWaitForMultipleObjects, OBJID_WINDOW, PM_REMOVE,
+    PeekMessageW, QS_ALLINPUT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SetWindowPos, ShowWindow,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+};
+
+/// How thick the visible border is, in logical pixels (scaled by the target's DPI).
+const BORDER_THICKNESS: f32 = 4.0;
+
+/// Corner radius of the border's outer edge, in logical pixels (scaled by the
+/// target's DPI).
+const BORDER_RADIUS: f32 = 10.0;
+
+/// How far the ring reaches *inside* the tracked window, in logical pixels. The
+/// window's own rounded corners are transparent, so without this overlap the
+/// desktop would show through a dark wedge between the ring and the window.
+const BORDER_OVERLAP: f32 = 8.0;
+
+/// How often the border thread redraws the colour flow and re-checks the
+/// tracked windows.
+const TICK: Duration = Duration::from_millis(33);
+
+/// Windows the HUD has pinned, as raw addresses (an HWND is not Send).
+static TRACKED_WINDOWS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+static THREAD_STARTED: OnceLock<()> = OnceLock::new();
+
+/// Set by the position hook when a tracked window moved, so the bands can
+/// follow before the next animation tick.
+static POSITION_DIRTY: AtomicBool = AtomicBool::new(false);
+
+/// `EVENT_OBJECT_LOCATIONCHANGE` for a tracked top-level window. It only marks
+/// the position dirty; the loop repositions the bands on the next message pump,
+/// without waiting for the 33 ms redraw tick.
+unsafe extern "system" fn on_location_change(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    window: HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if id_object != OBJID_WINDOW.0 || id_child != CHILDID_SELF as i32 || window.0.is_null() {
+        return;
+    }
+    let address = window.0 as isize;
+    if let Ok(targets) = TRACKED_WINDOWS.lock() {
+        if targets.contains(&address) {
+            POSITION_DIRTY.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// Starts tracking `target` and draws a border around it.
+pub fn attach(target: HWND) {
+    if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
+        let address = target.0 as isize;
+        if !targets.contains(&address) {
+            targets.push(address);
+        }
+    }
+    THREAD_STARTED.get_or_init(|| {
+        if let Err(error) = thread::Builder::new()
+            .name("ahahub-border".into())
+            .spawn(border_thread)
+        {
+            log::warn!("border thread failed to start: {error}");
+        }
+    });
+}
+
+/// Stops tracking `target`; its border disappears on the next tick.
+pub fn detach(target: HWND) {
+    if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
+        let address = target.0 as isize;
+        targets.retain(|&candidate| candidate != address);
+    }
+}
+
+fn border_thread() {
+    if let Err(error) = window::register_class() {
+        log::warn!("border window class registration failed: {error}");
+        return;
+    }
+    let factory = match render::create_factory() {
+        Ok(factory) => factory,
+        Err(error) => {
+            log::warn!("Direct2D factory creation failed: {error}");
+            return;
+        }
+    };
+
+    // Out-of-context hooks are delivered while this thread pumps its message
+    // queue, which the loop below does.
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_OBJECT_LOCATIONCHANGE,
+            EVENT_OBJECT_LOCATIONCHANGE,
+            None,
+            Some(on_location_change),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        )
+    };
+    if hook.0.is_null() {
+        log::warn!("border position hook failed; falling back to polling");
+    }
+
+    let start = Instant::now();
+    let mut borders: HashMap<isize, Border> = HashMap::new();
+    let mut creation_failed = false;
+    let mut next_tick = Instant::now();
+
+    loop {
+        pump_messages();
+
+        // A tracked window moved: follow it now. A move needs no redraw, only
+        // a size change does, so this stays cheap even during a drag.
+        if POSITION_DIRTY.swap(false, Ordering::AcqRel) {
+            let corners = colors::corners(start.elapsed().as_secs_f32());
+            for border in borders.values_mut() {
+                if border.position_bands() {
+                    border.draw_bands(corners);
+                }
+            }
+        }
+
+        let now = Instant::now();
+        if now >= next_tick {
+            next_tick = now + TICK;
+
+            let targets = TRACKED_WINDOWS
+                .lock()
+                .map(|targets| targets.clone())
+                .unwrap_or_default();
+
+            // Drop borders whose target has closed, was unpinned, or lost its
+            // always-on-top state outside the HUD (another app may clear it).
+            borders.retain(|address, border| {
+                let target = to_hwnd(*address);
+                let alive = unsafe { IsWindow(Some(target)).as_bool() };
+                let still_topmost = alive && super::topmost::is_topmost(target);
+                let wanted = targets.contains(address) && alive && still_topmost;
+                if !wanted {
+                    if alive && !still_topmost {
+                        if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
+                            targets.retain(|&candidate| candidate != *address);
+                        }
+                    }
+                    border.destroy();
+                }
+                wanted
+            });
+
+            // Create borders for newly pinned windows.
+            for &address in &targets {
+                if borders.contains_key(&address) {
+                    continue;
+                }
+                let target = to_hwnd(address);
+                if !unsafe { IsWindow(Some(target)).as_bool() } {
+                    continue;
+                }
+                match Border::create(&factory, target) {
+                    Some(border) => {
+                        borders.insert(address, border);
+                    }
+                    None if !creation_failed => {
+                        creation_failed = true;
+                        log::warn!("border window creation failed");
+                    }
+                    None => {}
+                }
+            }
+
+            let corners = colors::corners(start.elapsed().as_secs_f32());
+            for border in borders.values_mut() {
+                border.position_bands();
+                border.draw_bands(corners);
+            }
+        }
+
+        wait_for_messages(TICK);
+    }
+}
+
+fn wait_for_messages(timeout: Duration) {
+    unsafe {
+        let _ = MsgWaitForMultipleObjects(None, false, timeout.as_millis() as u32, QS_ALLINPUT);
+    }
+}
+
+fn pump_messages() {
+    unsafe {
+        let mut message = MSG::default();
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+}
+
+fn to_hwnd(address: isize) -> HWND {
+    HWND(address as *mut core::ffi::c_void)
+}
+
+/// A thin rectangular piece of the ring, in full-ring coordinates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BandRect {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+struct Band {
+    window: HWND,
+    renderer: render::Renderer,
+    rect: BandRect,
+    visible: bool,
+}
+
+struct Border {
+    target: HWND,
+    bands: Vec<Band>,
+    /// Screen position of the ring's top-left corner.
+    origin: (i32, i32),
+    /// Present while the target is visible; the shape the bands redraw.
+    ring: Option<render::RingShape>,
+}
+
+impl Border {
+    fn create(factory: &ID2D1Factory, target: HWND) -> Option<Self> {
+        let mut bands = Vec::new();
+        for _ in 0..4 {
+            let Ok(window) = window::create() else {
+                break;
+            };
+            let Ok(renderer) = render::Renderer::new(factory, 1, 1) else {
+                unsafe {
+                    let _ = DestroyWindow(window);
+                }
+                break;
+            };
+            bands.push(Band {
+                window,
+                renderer,
+                rect: BandRect {
+                    x: 0,
+                    y: 0,
+                    width: 0,
+                    height: 0,
+                },
+                visible: false,
+            });
+        }
+        if bands.len() < 4 {
+            // A raw HWND has no destructor: release the ones already created.
+            for band in &bands {
+                unsafe {
+                    let _ = DestroyWindow(band.window);
+                }
+            }
+            return None;
+        }
+        Some(Self {
+            target,
+            bands,
+            origin: (0, 0),
+            ring: None,
+        })
+    }
+
+    /// Moves the bands onto the target's current frame. Returns `true` when the
+    /// ring's size changed, meaning the bitmaps must be redrawn.
+    fn position_bands(&mut self) -> bool {
+        let Some(geometry) = ring_geometry(self.target) else {
+            self.hide_bands();
+            return false;
+        };
+
+        let hole_inset = geometry.thickness + geometry.overlap;
+        self.ring = Some(render::RingShape {
+            width: geometry.width as f32,
+            height: geometry.height as f32,
+            radius: geometry.radius as f32,
+            hole_inset: hole_inset as f32,
+        });
+        self.origin = (geometry.left, geometry.top);
+        let band_rects = band_rects(
+            geometry.width,
+            geometry.height,
+            hole_inset,
+            geometry.radius.max(hole_inset) + 1,
+        );
+
+        let mut resized = false;
+        for (band, rect) in self.bands.iter_mut().zip(band_rects) {
+            let changed = band.rect != rect;
+            band.rect = rect;
+
+            unsafe {
+                let _ = SetWindowPos(
+                    band.window,
+                    Some(self.target),
+                    geometry.left + rect.x,
+                    geometry.top + rect.y,
+                    rect.width,
+                    rect.height,
+                    SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+                );
+            }
+            if changed {
+                window::apply_band_region(
+                    band.window,
+                    rect,
+                    geometry.width,
+                    geometry.height,
+                    hole_inset,
+                    geometry.radius,
+                );
+                band.renderer.resize(rect.width as u32, rect.height as u32);
+                resized = true;
+            }
+        }
+        resized
+    }
+
+    fn hide_bands(&mut self) {
+        for band in &mut self.bands {
+            if band.visible {
+                unsafe {
+                    let _ = ShowWindow(band.window, SW_HIDE);
+                }
+                band.visible = false;
+            }
+        }
+        self.ring = None;
+    }
+
+    fn draw_bands(&mut self, corners: [[f32; 4]; 4]) {
+        let Some(ring) = self.ring else {
+            return;
+        };
+        for band in &mut self.bands {
+            band.renderer
+                .draw(&ring, band.rect.x as f32, band.rect.y as f32, corners);
+            band.renderer.present(
+                band.window,
+                self.origin.0 + band.rect.x,
+                self.origin.1 + band.rect.y,
+            );
+            if !band.visible {
+                window::show(band.window);
+                band.visible = true;
+            }
+        }
+    }
+
+    fn destroy(&self) {
+        for band in &self.bands {
+            unsafe {
+                let _ = DestroyWindow(band.window);
+            }
+        }
+    }
+}
+
+/// The four bands of the ring. The top and bottom bands carry the rounded
+/// corners; the left and right bands fill the straight part between them. Each
+/// band is as thick as the ring's whole cross-section (`hole_inset`).
+fn band_rects(width: i32, height: i32, hole_inset: i32, corner: i32) -> [BandRect; 4] {
+    let corner = corner.min(height / 2).max(1);
+    let band_thickness = hole_inset.min(width);
+
+    let top = BandRect {
+        x: 0,
+        y: 0,
+        width,
+        height: corner,
+    };
+    let bottom = BandRect {
+        x: 0,
+        y: height - corner,
+        width,
+        height: corner,
+    };
+    let side_height = (height - 2 * corner).max(1);
+    let left = BandRect {
+        x: 0,
+        y: corner,
+        width: band_thickness,
+        height: side_height,
+    };
+    let right = BandRect {
+        x: width - band_thickness,
+        y: corner,
+        width: band_thickness,
+        height: side_height,
+    };
+    [top, bottom, left, right]
+}
+
+struct Geometry {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+    thickness: i32,
+    radius: i32,
+    overlap: i32,
+}
+
+/// The border rectangle: the target's visible frame, expanded by the DPI-scaled
+/// thickness and clipped to the virtual screen (so a maximised window still
+/// shows its border along the screen edge).
+fn ring_geometry(target: HWND) -> Option<Geometry> {
+    unsafe {
+        if !IsWindow(Some(target)).as_bool()
+            || !IsWindowVisible(target).as_bool()
+            || IsIconic(target).as_bool()
+            || is_cloaked(target)
+        {
+            return None;
+        }
+    }
+
+    let visible = super::size::visible_window_rect(target);
+    if visible.right <= visible.left || visible.bottom <= visible.top {
+        return None;
+    }
+
+    let dpi = unsafe { GetDpiForWindow(target) } as f32 / 96.0;
+    let thickness = (BORDER_THICKNESS * dpi).round() as i32;
+    let radius = (BORDER_RADIUS * dpi).round() as i32;
+    let overlap = (BORDER_OVERLAP * dpi).round() as i32;
+
+    let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let virtual_right = virtual_left + unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
+    let virtual_bottom = virtual_top + unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
+
+    let left = (visible.left - thickness).max(virtual_left);
+    let top = (visible.top - thickness).max(virtual_top);
+    let right = (visible.right + thickness).min(virtual_right);
+    let bottom = (visible.bottom + thickness).min(virtual_bottom);
+
+    if right <= left || bottom <= top {
+        return None;
+    }
+
+    Some(Geometry {
+        left,
+        top,
+        width: right - left,
+        height: bottom - top,
+        thickness,
+        radius,
+        overlap,
+    })
+}
+
+/// Suspended UWP windows are "visible" but not on screen.
+fn is_cloaked(target: HWND) -> bool {
+    let mut cloaked: u32 = 0;
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            target,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    result.is_ok() && cloaked != 0
+}

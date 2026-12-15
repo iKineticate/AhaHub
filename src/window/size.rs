@@ -84,7 +84,7 @@ impl MonitorBounds {
 /// maximised windows (a maximised 3840x2160 screen reports -11,-11 3862x2110),
 /// so comparing it against the monitor rect never matches. DWM reports the
 /// visible frame; the raw rect is only a fallback for when composition is off.
-fn visible_window_rect(window: HWND) -> RECT {
+pub(super) fn visible_window_rect(window: HWND) -> RECT {
     let mut visible_rect = RECT::default();
     let dwm_result = unsafe {
         DwmGetWindowAttribute(
