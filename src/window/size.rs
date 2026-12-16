@@ -78,6 +78,12 @@ impl MonitorBounds {
     }
 }
 
+/// The work area of the monitor `window` sits on (the monitor minus the
+/// taskbar): the rectangle a maximised window fills.
+pub(super) fn work_area_rect(window: HWND) -> Option<RECT> {
+    MonitorBounds::of(window).map(|monitor| monitor.work_area)
+}
+
 /// The window rect the user actually sees.
 ///
 /// `GetWindowRect` includes the invisible resize border Windows adds to

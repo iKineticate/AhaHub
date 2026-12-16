@@ -21,6 +21,12 @@ pub fn make_topmost(window: HWND) -> Result<(), String> {
     apply_topmost(window, true)
 }
 
+/// Sends `window` back into the normal window order (no longer always-on-top).
+/// Nothing is moved, resized or focused.
+pub fn remove_topmost(window: HWND) -> Result<(), String> {
+    apply_topmost(window, false)
+}
+
 /// Flips the always-on-top state and returns the new one (`true` = now
 /// topmost, so calling it twice leaves the window as it was).
 pub fn toggle_topmost(window: HWND) -> Result<bool, String> {

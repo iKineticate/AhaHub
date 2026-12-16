@@ -33,9 +33,9 @@ The on-screen order is by measured width, so this list is not the visual order.
 | --- | --- | --- |
 | Window | Top | Toggles always-on-top on the focused window; the pinned window gets a gradient border |
 | Window | Focus | *placeholder* |
-| Window | Maximize | *placeholder* |
-| Window | Transparent | *placeholder* |
-| Window | Overlay | *placeholder* |
+| Window | Maximize | Maximises the focused window; a maximised window shrinks to 80% of its size, centred, and a window that fills the screen is left alone |
+| Window | Transparent | Cycles the window's opacity: 100% → 80% → 50% → 100% |
+| Window | Overlay | Puts the focused window into overlay mode: click-through, 80% opacity, always-on-top without a border. At most one window at a time; clicking the row again restores the overlay window whatever has the focus |
 | Terminal | — | Opens Windows Terminal running PowerShell (falls back to `powershell.exe`) |
 | Alacritty | — | Opens Alacritty with its default configuration |
 | Explorer | — | Opens File Explorer |
@@ -72,11 +72,16 @@ src/
    │  ├─ window.rs      layered click-through band windows and their regions
    │  ├─ render.rs      Direct2D ring into a DIB (per-pixel alpha)
    │  └─ colors.rs      OKLCH hue wheel
+   ├─ click_through.rs  WS_EX_LAYERED | WS_EX_TRANSPARENT styles
    ├─ focus.rs          who has the focus, and giving it back
+   ├─ layered.rs        WS_EX_LAYERED bookkeeping for Transparent and Overlay
+   ├─ maximize.rs       maximise / shrink to 80% and centre
    ├─ overlay.rs        our own window: styles, staying on top
+   ├─ overlay_mode.rs   the one overlay window: click-through, 80%, topmost
    ├─ target.rs         which window has the focus
    ├─ size.rs           Normal / Maximized / Fullscreen classification
-   └─ topmost.rs        always-on-top state
+   ├─ topmost.rs        always-on-top state
+   └─ transparent.rs    opacity cycle
 
 ui/                     Slint UI sources
 ├─ main.slint           window layout, timers, width measurement
@@ -104,6 +109,17 @@ ui/                     Slint UI sources
   `UpdateLayeredWindow` for real per-pixel alpha. Splitting it into four bands
   keeps DWM's per-frame compositing to the thin ring instead of the window's
   whole area.
+- Transparent and Overlay add `WS_EX_LAYERED` to windows that lack it, and the
+  last effect to release it removes it again. Click-through is the pair
+  `WS_EX_LAYERED | WS_EX_TRANSPARENT`; the HUD remembers the overlay window
+  itself, so it can be restored even though clicks no longer reach it. Overlay
+  mode is limited to one window: while a
+  window is in overlay mode, the next press restores that window whatever has
+  the focus (click-through, opacity and topmost back to what they were), so
+  the HUD can never produce two click-through windows. Overlay mode makes the
+  window topmost without the border; the Top row refuses to toggle an overlay
+  window until it leaves overlay mode. Quitting the HUD leaves overlay mode and
+  restores the window.
 
 ## License
 

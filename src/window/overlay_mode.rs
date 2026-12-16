@@ -1,0 +1,116 @@
+//! Overlay mode: one window at most, click-through, 80% opaque, topmost.
+
+use std::sync::Mutex;
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+
+use super::{click_through, topmost, transparent};
+
+/// Opacity an overlay window gets (80%).
+const OVERLAY_ALPHA: u8 = 204;
+
+/// What [`enter`] and [`leave`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayOutcome {
+    /// The window became the overlay window.
+    Entered,
+    /// The overlay window left overlay mode.
+    Left,
+}
+
+/// The overlay window and what entering overlay mode changed on it, so leaving
+/// can put it back the way it was.
+struct Overlay {
+    window: isize,
+    previous_alpha: u8,
+    /// Whether *we* made the window topmost. A window that was already topmost
+    /// (e.g. pinned with the Top row) keeps that state and its border.
+    topmost_added: bool,
+}
+
+/// The one window in overlay mode, if any.
+static ACTIVE: Mutex<Option<Overlay>> = Mutex::new(None);
+
+/// Puts `window` into overlay mode. There is at most one overlay window: a
+/// second window cannot become click-through while another still is.
+pub fn enter(window: HWND) -> Result<(), String> {
+    let mut active = ACTIVE.lock().map_err(|_| "overlay state is poisoned")?;
+    if let Some(previous) = active.as_ref() {
+        return Err(format!(
+            "another window is already in overlay mode (0x{:X})",
+            previous.window
+        ));
+    }
+
+    let previous_alpha = transparent::alpha_of(window);
+    let topmost_added = !topmost::is_topmost(window);
+    let overlay = Overlay {
+        window: window.0 as isize,
+        previous_alpha,
+        topmost_added,
+    };
+    if let Err(error) = apply(window, topmost_added) {
+        // Undo the part that did apply. A half-entered window must not stay
+        // click-through untracked, or the next press would create a second
+        // click-through window.
+        restore(&overlay);
+        return Err(error);
+    }
+    *active = Some(overlay);
+    Ok(())
+}
+
+/// Leaves overlay mode whatever has the focus, restoring the overlay window.
+/// Returns whether a window was in overlay mode.
+pub fn leave() -> bool {
+    let previous = ACTIVE.lock().ok().and_then(|mut active| active.take());
+    match previous {
+        Some(overlay) => {
+            restore(&overlay);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether `window` is the window currently in overlay mode.
+pub fn is_active(window: HWND) -> bool {
+    ACTIVE
+        .lock()
+        .map(|active| {
+            active
+                .as_ref()
+                .is_some_and(|overlay| overlay.window == window.0 as isize)
+        })
+        .unwrap_or(false)
+}
+
+fn apply(window: HWND, make_topmost: bool) -> Result<(), String> {
+    // Click-through first: it adds WS_EX_LAYERED when needed, and the opacity
+    // below then sets the alpha on the layered window.
+    click_through::add(window)?;
+    transparent::set_alpha(window, OVERLAY_ALPHA)?;
+    if make_topmost {
+        // The topmost border is only attached by the Top row; overlay mode
+        // stays topmost without one.
+        topmost::make_topmost(window)?;
+    }
+    Ok(())
+}
+
+fn restore(overlay: &Overlay) {
+    let window = HWND(overlay.window as *mut core::ffi::c_void);
+    if !unsafe { IsWindow(Some(window)).as_bool() } {
+        return;
+    }
+    click_through::remove(window);
+    // Only undo the opacity overlay mode set. A Transparent press while in
+    // overlay mode changed it on purpose and keeps its own value.
+    if transparent::alpha_of(window) == OVERLAY_ALPHA {
+        let _ = transparent::set_alpha(window, overlay.previous_alpha);
+    }
+    if overlay.topmost_added {
+        let _ = topmost::remove_topmost(window);
+    }
+}

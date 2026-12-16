@@ -6,15 +6,16 @@
 //! itself — the HUD docks to the right edge, the keycast window does not.
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetWindowLongW, GetWindowRect, HWND_TOPMOST,
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity,
-    SetWindowLongW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
+    GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongW, GetWindowRect, HWND_TOPMOST,
+    IsIconic, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 
 /// Turns the window into a desktop overlay: no taskbar button, no Alt-Tab
@@ -95,6 +96,10 @@ pub fn keep_on_top(window: HWND) -> Result<(), String> {
 }
 
 /// Whether any window sits above `window` at its own centre.
+///
+/// Walks the z-order instead of using `WindowFromPoint`: `WindowFromPoint`
+/// skips `WS_EX_TRANSPARENT` windows, so a click-through overlay window placed
+/// above the HUD would be invisible to it and the HUD would stay covered.
 fn is_covered(window: HWND) -> Result<bool, String> {
     let mut rect = RECT::default();
     unsafe { GetWindowRect(window, &mut rect) }
@@ -104,8 +109,44 @@ fn is_covered(window: HWND) -> Result<bool, String> {
         x: rect.left + (rect.right - rect.left) / 2,
         y: rect.top + (rect.bottom - rect.top) / 2,
     };
-    let hit = unsafe { GetAncestor(WindowFromPoint(centre), GA_ROOT) };
-    Ok(hit != window)
+
+    let mut above = unsafe { GetWindow(window, GW_HWNDPREV) };
+    while let Ok(candidate) = above {
+        if shows_over(candidate, centre) {
+            return Ok(true);
+        }
+        above = unsafe { GetWindow(candidate, GW_HWNDPREV) };
+    }
+    Ok(false)
+}
+
+/// Whether `candidate` is on screen (visible, not minimised, not cloaked) and
+/// its rectangle contains `point`.
+fn shows_over(candidate: HWND, point: POINT) -> bool {
+    if !unsafe { IsWindowVisible(candidate) }.as_bool() || unsafe { IsIconic(candidate) }.as_bool()
+    {
+        return false;
+    }
+    let mut cloaked: u32 = 0;
+    if unsafe {
+        DwmGetWindowAttribute(
+            candidate,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        )
+    }
+    .is_ok()
+        && cloaked != 0
+    {
+        return false;
+    }
+
+    let mut rect = RECT::default();
+    if unsafe { GetWindowRect(candidate, &mut rect) }.is_err() {
+        return false;
+    }
+    point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
 }
 
 /// Removes the window's taskbar button via `ITaskbarList::DeleteTab`.

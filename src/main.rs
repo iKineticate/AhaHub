@@ -131,6 +131,8 @@ fn main() -> Result<()> {
 
             match id.run() {
                 hud::Action::Quit => {
+                    // Do not leave windows the user can never click again.
+                    window::release_overlay();
                     let _ = slint::quit_event_loop();
                 }
                 hud::Action::NextScheme => {
@@ -152,6 +154,48 @@ fn main() -> Result<()> {
                             log::info!("focused window is no longer always-on-top, border removed");
                         }
                         Err(e) => log::warn!("cannot toggle topmost: {e}"),
+                    }
+                }
+                hud::Action::ToggleMaximize => {
+                    match slint_window::to_hwnd(&ui)
+                        .and_then(window::toggle_maximize_of_focused_window)
+                    {
+                        Ok(window::MaximizeOutcome::SkippedFullscreen) => {
+                            log::info!("focused window fills the screen; maximize skipped");
+                        }
+                        Ok(window::MaximizeOutcome::Maximized) => {
+                            log::info!("focused window is now maximized");
+                        }
+                        Ok(window::MaximizeOutcome::RestoredToShrunkWindow) => {
+                            log::info!("focused window restored to 80% and centered");
+                        }
+                        Err(e) => log::warn!("cannot maximize: {e}"),
+                    }
+                }
+                hud::Action::CycleTransparency => {
+                    match slint_window::to_hwnd(&ui)
+                        .and_then(window::cycle_transparency_of_focused_window)
+                    {
+                        Ok(alpha) => {
+                            log::info!(
+                                "focused window opacity -> {}%",
+                                (alpha as u32 * 100 + 127) / 255
+                            );
+                        }
+                        Err(e) => log::warn!("cannot change transparency: {e}"),
+                    }
+                }
+                hud::Action::ToggleOverlay => {
+                    match slint_window::to_hwnd(&ui)
+                        .and_then(window::toggle_overlay_of_focused_window)
+                    {
+                        Ok(window::OverlayOutcome::Entered) => {
+                            log::info!("focused window is in overlay mode now");
+                        }
+                        Ok(window::OverlayOutcome::Left) => {
+                            log::info!("overlay window restored");
+                        }
+                        Err(e) => log::warn!("cannot toggle overlay mode: {e}"),
                     }
                 }
                 hud::Action::LaunchAlacritty => match launcher::launch_alacritty() {

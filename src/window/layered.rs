@@ -1,0 +1,108 @@
+//! Bookkeeping for the `WS_EX_LAYERED` style the HUD adds to windows.
+//!
+//! Both the Transparent and the Overlay button need `WS_EX_LAYERED` on windows
+//! that lack it. Recording which windows the HUD layered lets the last user of
+//! the style remove it again, so a temporary effect leaves no lasting change
+//! to the window's style.
+
+use std::sync::Mutex;
+
+use windows::Win32::Foundation::{COLORREF, HWND};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongPtrW, IsWindow,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+};
+
+/// Windows the HUD added `WS_EX_LAYERED` to (they did not have it before).
+static ADDED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+/// Adds `WS_EX_LAYERED` when the window does not have it. Returns whether the
+/// HUD added it (and therefore owns it).
+pub fn add_if_missing(window: HWND) -> bool {
+    if has(window) {
+        return false;
+    }
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+    }
+    remember(window);
+    true
+}
+
+/// Whether the window has `WS_EX_LAYERED`.
+pub fn has(window: HWND) -> bool {
+    unsafe { (GetWindowLongPtrW(window, GWL_EXSTYLE) as u32) & WS_EX_LAYERED.0 != 0 }
+}
+
+/// Removes `WS_EX_LAYERED` again when the HUD added it and nothing needs it
+/// any more: the window must not be click-through (`WS_EX_TRANSPARENT`), and it
+/// must not be translucent either (alpha below 255). The caller resets the
+/// attribute it changed before calling this.
+pub fn release_if_unused(window: HWND) {
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        if style & WS_EX_TRANSPARENT.0 != 0 {
+            return;
+        }
+        let mut color_key = COLORREF(0);
+        let mut alpha = 255u8;
+        let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+        if GetLayeredWindowAttributes(
+            window,
+            Some(&mut color_key),
+            Some(&mut alpha),
+            Some(&mut flags),
+        )
+        .is_ok()
+            && flags.0 & LWA_ALPHA.0 != 0
+            && alpha < 255
+        {
+            return;
+        }
+        if !take(window) {
+            return;
+        }
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style & !(WS_EX_LAYERED.0 as isize));
+        let _ = SetWindowPos(
+            window,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+fn remember(window: HWND) {
+    if let Ok(mut added) = ADDED.lock() {
+        added.retain(|&address| is_live_window(address));
+        let address = window.0 as isize;
+        if !added.contains(&address) {
+            added.push(address);
+        }
+    }
+}
+
+fn take(window: HWND) -> bool {
+    ADDED
+        .lock()
+        .map(|mut added| {
+            let address = window.0 as isize;
+            if let Some(index) = added.iter().position(|&candidate| candidate == address) {
+                added.swap_remove(index);
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false)
+}
+
+fn is_live_window(address: isize) -> bool {
+    unsafe { IsWindow(Some(HWND(address as *mut core::ffi::c_void))).as_bool() }
+}

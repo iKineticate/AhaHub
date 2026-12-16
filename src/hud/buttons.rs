@@ -20,23 +20,24 @@ use strum::{EnumIter, EnumProperty, EnumString, IntoEnumIterator, IntoStaticStr}
 /// Stable id for every button; its variant name is the string the UI sends back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr, EnumProperty)]
 pub enum ButtonId {
-    #[strum(props(Name = "Window", Badge = "Focus", BadgeColor = "Orange"))]
-    WindowFocus,
+    #[strum(props(Name = "Window", Badge = "Transparent", BadgeColor = "Pink"))]
+    WindowsTransparent,
     #[strum(props(Name = "Window", Badge = "Maximize", BadgeColor = "Red"))]
     WindowMaximize,
-    #[strum(props(Name = "Window", Badge = "Top", BadgeColor = "Orange"))]
-    WindowsTop,
-    #[strum(props(Name = "Window", Badge = "Transparent", BadgeColor = "Green"))]
-    WindowsTransparent,
     #[strum(props(Name = "Window", Badge = "Overlay", BadgeColor = "Red"))]
     WindowsOverlay,
-    Keycast,
+    #[strum(props(Name = "Window", Badge = "Focus", BadgeColor = "Orange"))]
+    WindowFocus,
+    #[strum(props(Name = "Window", Badge = "Top", BadgeColor = "Orange"))]
+    WindowsTop,
+    #[strum(to_string = "Hub Theme")]
+    HubTheme,
+    Alacritty,
     Terminal,
     Explorer,
-    Alacritty,
-    Gradient,
-    Hide,
     Settings,
+    Keycast,
+    Hide,
     Exit,
 }
 
@@ -49,6 +50,10 @@ enum BadgeColor {
     Orange,
     #[strum(props(Red = "77", Green = "255", Blue = "157"))]
     Green,
+    #[strum(props(Red = "138", Green = "92", Blue = "255"))]
+    Purple,
+    #[strum(props(Red = "255", Green = "105", Blue = "180"))]
+    Pink,
 }
 
 /// An optional secondary text with a fixed color, shown on the right.
@@ -76,6 +81,13 @@ pub enum Action {
     NextScheme,
     /// Toggle always-on-top on the focused window.
     ToggleTopmost,
+    /// Maximise the focused window (or shrink a maximised one to 80%, centred).
+    ToggleMaximize,
+    /// Cycle the focused window's opacity (100% → 80% → 50% → 100%).
+    CycleTransparency,
+    /// Toggle overlay mode on the focused window (click-through, 80% opaque,
+    /// topmost without a border).
+    ToggleOverlay,
     /// Open Alacritty with its default configuration.
     LaunchAlacritty,
     /// Open a terminal running PowerShell.
@@ -120,7 +132,10 @@ impl ButtonId {
     pub fn run(self) -> Action {
         match self {
             ButtonId::WindowsTop => return Action::ToggleTopmost,
-            ButtonId::Gradient => return Action::NextScheme,
+            ButtonId::WindowMaximize => return Action::ToggleMaximize,
+            ButtonId::WindowsTransparent => return Action::CycleTransparency,
+            ButtonId::WindowsOverlay => return Action::ToggleOverlay,
+            ButtonId::HubTheme => return Action::NextScheme,
             ButtonId::Exit => return Action::Quit,
             ButtonId::Alacritty => return Action::LaunchAlacritty,
             ButtonId::Terminal => return Action::LaunchTerminal,
