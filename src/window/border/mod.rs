@@ -44,10 +44,10 @@ const BORDER_THICKNESS: f32 = 4.0;
 /// target's DPI).
 const BORDER_RADIUS: f32 = 10.0;
 
-/// How far the ring reaches *inside* the tracked window, in logical pixels. The
-/// window's own rounded corners are transparent, so without this overlap the
-/// desktop would show through a dark wedge between the ring and the window.
-const BORDER_OVERLAP: f32 = 8.0;
+/// Extra room, in logical pixels, that each band window has beyond the ring on
+/// the sides it touches the ring's outer edge: the antialiased edge must not
+/// be clipped by the window itself (the region still clips to the ring).
+const BAND_MARGIN: f32 = 4.0;
 
 /// How often the border thread redraws the colour flow and re-checks the
 /// tracked windows.
@@ -350,7 +350,9 @@ impl Border {
             return false;
         };
 
-        let hole_inset = geometry.thickness + geometry.overlap;
+        // The ring's cross-section is exactly its visible thickness: the inner
+        // edge sits on the target's visible frame, nothing reaches inside.
+        let hole_inset = geometry.thickness;
         self.ring = Some(render::RingShape {
             width: geometry.width as f32,
             height: geometry.height as f32,
@@ -363,6 +365,7 @@ impl Border {
             geometry.height,
             hole_inset,
             geometry.radius.max(hole_inset) + 1,
+            geometry.margin,
         );
 
         let mut resized = false;
@@ -443,34 +446,35 @@ impl Border {
 
 /// The four bands of the ring. The top and bottom bands carry the rounded
 /// corners; the left and right bands fill the straight part between them. Each
-/// band is as thick as the ring's whole cross-section (`hole_inset`).
-fn band_rects(width: i32, height: i32, hole_inset: i32, corner: i32) -> [BandRect; 4] {
+/// band is as thick as the ring's whole cross-section (`hole_inset`), plus
+/// `margin` on the sides that touch the ring's outer edge.
+fn band_rects(width: i32, height: i32, hole_inset: i32, corner: i32, margin: i32) -> [BandRect; 4] {
     let corner = corner.min(height / 2).max(1);
     let band_thickness = hole_inset.min(width);
 
     let top = BandRect {
-        x: 0,
-        y: 0,
-        width,
-        height: corner,
+        x: -margin,
+        y: -margin,
+        width: width + 2 * margin,
+        height: corner + margin,
     };
     let bottom = BandRect {
-        x: 0,
+        x: -margin,
         y: height - corner,
-        width,
-        height: corner,
+        width: width + 2 * margin,
+        height: corner + margin,
     };
     let side_height = (height - 2 * corner).max(1);
     let left = BandRect {
-        x: 0,
+        x: -margin,
         y: corner,
-        width: band_thickness,
+        width: band_thickness + margin,
         height: side_height,
     };
     let right = BandRect {
         x: width - band_thickness,
         y: corner,
-        width: band_thickness,
+        width: band_thickness + margin,
         height: side_height,
     };
     [top, bottom, left, right]
@@ -483,7 +487,7 @@ struct Geometry {
     height: i32,
     thickness: i32,
     radius: i32,
-    overlap: i32,
+    margin: i32,
 }
 
 /// The border rectangle: the target's visible frame, expanded by the DPI-scaled
@@ -508,7 +512,7 @@ fn ring_geometry(target: HWND) -> Option<Geometry> {
     let dpi = unsafe { GetDpiForWindow(target) } as f32 / 96.0;
     let thickness = (BORDER_THICKNESS * dpi).round() as i32;
     let radius = (BORDER_RADIUS * dpi).round() as i32;
-    let overlap = (BORDER_OVERLAP * dpi).round() as i32;
+    let margin = (BAND_MARGIN * dpi).round() as i32;
 
     let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
     let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
@@ -531,7 +535,7 @@ fn ring_geometry(target: HWND) -> Option<Geometry> {
         height: bottom - top,
         thickness,
         radius,
-        overlap,
+        margin,
     })
 }
 

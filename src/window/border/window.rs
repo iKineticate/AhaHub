@@ -88,13 +88,14 @@ pub fn apply_band_region(
             outer_radius * 2,
             outer_radius * 2,
         );
+        let hole_radius = (radius - hole_inset).max(0) * 2;
         let inner = CreateRoundRectRgn(
             hole_inset,
             hole_inset,
             ring_width - hole_inset + 1,
             ring_height - hole_inset + 1,
-            2,
-            2,
+            hole_radius,
+            hole_radius,
         );
         let ring = CreateRectRgn(0, 0, 1, 1);
         let _ = CombineRgn(Some(ring), Some(outer), Some(inner), RGN_DIFF);

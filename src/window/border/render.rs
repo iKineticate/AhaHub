@@ -112,9 +112,9 @@ impl Renderer {
     }
 
     /// Draws the ring into this band's DIB — the rounded outer rectangle minus a
-    /// square inner hole, filled with a diagonal gradient. The hole reaches a few
-    /// pixels *inside* the tracked window so the ring is painted behind the
-    /// window's own rounded corners.
+    /// rounded inner hole, filled with a diagonal gradient. The hole's edge sits
+    /// on the tracked window's visible frame, so the ring's cross-section is
+    /// exactly its visible thickness and nothing reaches inside the window.
     ///
     /// `offset_x`/`offset_y` is the band's position inside the full ring, so the
     /// shape and gradient line up across the four bands.
@@ -139,6 +139,7 @@ impl Renderer {
             radiusY: ring.radius,
         };
         let inset = ring.hole_inset;
+        let hole_radius = (ring.radius - inset).max(0.0);
         let hole = D2D1_ROUNDED_RECT {
             rect: D2D_RECT_F {
                 left: inset - offset_x,
@@ -146,8 +147,8 @@ impl Renderer {
                 right: ring.width - inset - offset_x,
                 bottom: ring.height - inset - offset_y,
             },
-            radiusX: 0.0,
-            radiusY: 0.0,
+            radiusX: hole_radius,
+            radiusY: hole_radius,
         };
 
         let (Ok(outer_rounded), Ok(hole_rounded)) = (
@@ -293,9 +294,8 @@ pub struct RingShape {
     pub height: f32,
     /// Corner radius of the ring's outer edge.
     pub radius: f32,
-    /// How far the square inner hole is inset from the window edge. It reaches
-    /// past the tracked window's edge so the ring shows through the window's own
-    /// rounded corners.
+    /// How far the rounded inner hole is inset from the ring's outer edge. It
+    /// equals the visible thickness, so the ring stays outside the window.
     pub hole_inset: f32,
 }
 
