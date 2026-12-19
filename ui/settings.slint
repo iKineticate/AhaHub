@@ -1,0 +1,561 @@
+// The settings window: a normal, decorated window (unlike the HUD and the
+// keycast overlay, which are always-on-top tool windows).
+//
+// The window is split into a navigation column and one page per group. The
+// groups follow the HUD's buttons: every page holds the parameters of the
+// button it is named after ("Window · Top" = the pinned-window border, ...),
+// followed by the Hub (theme + flow + layout), Language and About pages.
+//
+// All strings are `in property <string>` / `in property <[string]>` so Rust can
+// fill them from rust-i18n (`t!()`): the .slint file only carries the English
+// defaults. Every control reports its new value through `setting-changed`;
+// Rust applies it to the live config and saves the TOML file.
+
+import { Button, ScrollView, SpinBox } from "std-widgets.slint";
+
+// One "label + number" row of a page.
+component SettingRow {
+    in property <string> label;
+    in property <int> minimum;
+    in property <int> maximum;
+    in-out property <int> value;
+    callback changed(value: int);
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+        SpinBox {
+            horizontal-stretch: 0;
+            min-width: 140px;
+            max-width: 140px;
+            minimum: root.minimum;
+            maximum: root.maximum;
+            value: root.value;
+            edited(v) => { root.changed(v); }
+        }
+    }
+    min-height: 34px;
+}
+
+// One entry in the left navigation column.
+component NavItem {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    Rectangle {
+        min-height: 36px;
+        max-height: 36px;
+        border-radius: 6px;
+        background: root.active ? #ffffff24 : (touch.has-hover ? #ffffff12 : transparent);
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+
+            Text {
+                text: root.label;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                min-width: 160px;
+                font-weight: root.active ? 600 : 400;
+                color: root.active ? #ffffff : #ffffffcc;
+            }
+        }
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// One choice on the language page. The dot is positioned by hand so it is
+// centred vertically in the row; a plain, checkable Button would fight its
+// `checked` binding with the config property.
+component ChoiceItem {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    Rectangle {
+        min-height: 36px;
+        max-height: 36px;
+        border-radius: 6px;
+        background: root.active ? #ffffff1c : (touch.has-hover ? #ffffff10 : transparent);
+
+        Rectangle {
+            x: 13px;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: 2px;
+            border-color: root.active ? #ffffff : #ffffff88;
+            background: root.active ? #ffffff : transparent;
+        }
+        Text {
+            x: 39px;
+            width: parent.width - 51px;
+            height: parent.height;
+            text: root.label;
+            vertical-alignment: center;
+        }
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// One "key / value" row of the About page; `link` rows are clickable and use
+// the accent colour.
+component InfoRow {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> link;
+    callback clicked();
+
+    Rectangle {
+        min-height: 30px;
+        max-height: 30px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: root.label;
+                min-width: 110px;
+                vertical-alignment: center;
+                color: #ffffff99;
+            }
+            Text {
+                text: root.value;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                color: root.link ? #8ab4ff : #ffffff;
+            }
+        }
+        if root.link : TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: root.window-title;
+    // Title-bar / taskbar icon, embedded at compile time.
+    icon: @image-url("../assets/logo.png");
+    width: 780px;
+    height: 560px;
+    default-font-size: 14px;
+
+    // ---- translated text (filled from Rust) ----
+    in property <string> window-title: "Settings — ahahub";
+    in property <string> heading: "Settings";
+    in property <string> reset-text: "Reset to defaults";
+    in property <string> close-text: "Close";
+    // One per page, in the same order as `active-section`.
+    in property <[string]> section-titles: [
+        "Window · Top",
+        "Window · Maximize",
+        "Window · Transparent",
+        "Window · Overlay",
+        "Hub",
+        "Language",
+        "About"
+    ];
+    in property <[string]> top-labels: [
+        "Thickness (logical px)",
+        "Corner radius (logical px)",
+        "Hue speed (degrees / second)",
+        "Lightness (percent)",
+        "Chroma (× 0.01)",
+        "Redraw interval (milliseconds)"
+    ];
+    in property <[string]> maximize-labels: ["Shrink to (percent)"];
+    in property <[string]> transparent-labels: [
+        "Step 1 opacity (percent)",
+        "Step 2 opacity (percent)"
+    ];
+    in property <[string]> overlay-labels: ["Overlay opacity (percent)"];
+    // Sub-section titles inside the Hub page: theme, flow, layout.
+    in property <[string]> hub-subsections: ["Theme", "Flow", "Layout"];
+    in property <[string]> theme-labels: [
+        "Gradient scheme (0–4)",
+        "Flow frames per second",
+        "Flow speed (percent)"
+    ];
+    in property <[string]> hud-labels: ["Distance from right edge (px)"];
+    in property <string> language-hint: "Applies immediately: the HUD button labels and this window switch to the selected language.";
+    in property <string> app-name: "AhaHub";
+    in property <string> app-description: "A game-style overlay HUD for Windows.";
+    // About page rows: version, license, author, repository, built with.
+    in property <[string]> about-labels: [
+        "Version",
+        "License",
+        "Author",
+        "Repository",
+        "Built with"
+    ];
+    in property <[string]> about-values: ["", "", "", "AhaHub", "Slint"];
+
+    // ---- navigation ----
+    // 0 Top · 1 Maximize · 2 Transparent · 3 Overlay · 4 Hub · 5 Language ·
+    // 6 About.
+    in-out property <int> active-section: 0;
+    // Index into the language list (0 = English).
+    in-out property <int> language: 0;
+
+    // ---- values ----
+    in-out property <int> border-thickness;
+    in-out property <int> border-radius;
+    in-out property <int> border-hue-speed;
+    in-out property <int> border-lightness;
+    in-out property <int> border-chroma;
+    in-out property <int> border-frame-ms;
+    in-out property <int> maximize-shrink;
+    in-out property <int> transparency-high;
+    in-out property <int> transparency-low;
+    in-out property <int> overlay-opacity;
+    in-out property <int> theme-scheme;
+    in-out property <int> theme-flow-fps;
+    in-out property <int> theme-flow-speed;
+    in-out property <int> hud-screen-margin;
+
+    // `name` is the dotted config key (e.g. "border.thickness").
+    callback setting-changed(name: string, value: int);
+    callback reset-requested();
+    callback close-requested();
+    // A link on the About page was clicked (index of the row).
+    callback open-link(index: int);
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: root.heading;
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Button {
+                text: root.reset-text;
+                clicked => { root.reset-requested(); }
+            }
+            Button {
+                text: root.close-text;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            vertical-stretch: 1;
+
+            // Navigation column.
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: start;
+                spacing: 4px;
+                for index in [0, 1, 2, 3, 4, 5, 6] : NavItem {
+                    label: root.section-titles[index];
+                    active: root.active-section == index;
+                    clicked => { root.active-section = index; }
+                }
+            }
+
+            // Page area.
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #ffffff0c;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: #ffffff1f;
+                clip: true;
+
+                ScrollView {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        alignment: start;
+
+                        // Window · Top: the pinned-window border.
+                        if root.active-section == 0 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            SettingRow {
+                                label: root.top-labels[0];
+                                minimum: 1;
+                                maximum: 12;
+                                value: root.border-thickness;
+                                changed(v) => {
+                                    root.border-thickness = v;
+                                    root.setting-changed("border.thickness", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.top-labels[1];
+                                minimum: 0;
+                                maximum: 30;
+                                value: root.border-radius;
+                                changed(v) => {
+                                    root.border-radius = v;
+                                    root.setting-changed("border.radius", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.top-labels[2];
+                                minimum: 0;
+                                maximum: 360;
+                                value: root.border-hue-speed;
+                                changed(v) => {
+                                    root.border-hue-speed = v;
+                                    root.setting-changed("border.hue_speed", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.top-labels[3];
+                                minimum: 50;
+                                maximum: 95;
+                                value: root.border-lightness;
+                                changed(v) => {
+                                    root.border-lightness = v;
+                                    root.setting-changed("border.lightness", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.top-labels[4];
+                                minimum: 0;
+                                maximum: 30;
+                                value: root.border-chroma;
+                                changed(v) => {
+                                    root.border-chroma = v;
+                                    root.setting-changed("border.chroma", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.top-labels[5];
+                                minimum: 8;
+                                maximum: 120;
+                                value: root.border-frame-ms;
+                                changed(v) => {
+                                    root.border-frame-ms = v;
+                                    root.setting-changed("border.frame_ms", v);
+                                }
+                            }
+                        }
+
+                        // Window · Maximize.
+                        if root.active-section == 1 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            SettingRow {
+                                label: root.maximize-labels[0];
+                                minimum: 10;
+                                maximum: 100;
+                                value: root.maximize-shrink;
+                                changed(v) => {
+                                    root.maximize-shrink = v;
+                                    root.setting-changed("window.maximize_shrink", v);
+                                }
+                            }
+                        }
+
+                        // Window · Transparent.
+                        if root.active-section == 2 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            SettingRow {
+                                label: root.transparent-labels[0];
+                                minimum: 2;
+                                maximum: 99;
+                                value: root.transparency-high;
+                                changed(v) => {
+                                    root.transparency-high = v;
+                                    root.setting-changed("window.transparency_high", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.transparent-labels[1];
+                                minimum: 1;
+                                maximum: 98;
+                                value: root.transparency-low;
+                                changed(v) => {
+                                    root.transparency-low = v;
+                                    root.setting-changed("window.transparency_low", v);
+                                }
+                            }
+                        }
+
+                        // Window · Overlay.
+                        if root.active-section == 3 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            SettingRow {
+                                label: root.overlay-labels[0];
+                                minimum: 1;
+                                maximum: 100;
+                                value: root.overlay-opacity;
+                                changed(v) => {
+                                    root.overlay-opacity = v;
+                                    root.setting-changed("window.overlay_opacity", v);
+                                }
+                            }
+                        }
+
+                        // Hub: the Gradient row's scheme and flow, plus the HUD's
+                        // dock distance, in three sub-sections.
+                        if root.active-section == 4 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+
+                            Text {
+                                text: root.hub-subsections[0];
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: #ffffffa0;
+                            }
+                            SettingRow {
+                                label: root.theme-labels[0];
+                                minimum: 0;
+                                maximum: 4;
+                                value: root.theme-scheme;
+                                changed(v) => {
+                                    root.theme-scheme = v;
+                                    root.setting-changed("hud.scheme", v);
+                                }
+                            }
+
+                            Rectangle {
+                                min-height: 1px;
+                                max-height: 1px;
+                                background: #ffffff1a;
+                            }
+                            Text {
+                                text: root.hub-subsections[1];
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: #ffffffa0;
+                            }
+                            SettingRow {
+                                label: root.theme-labels[1];
+                                minimum: 1;
+                                maximum: 120;
+                                value: root.theme-flow-fps;
+                                changed(v) => {
+                                    root.theme-flow-fps = v;
+                                    root.setting-changed("hud.flow_fps", v);
+                                }
+                            }
+                            SettingRow {
+                                label: root.theme-labels[2];
+                                minimum: 10;
+                                maximum: 500;
+                                value: root.theme-flow-speed;
+                                changed(v) => {
+                                    root.theme-flow-speed = v;
+                                    root.setting-changed("hud.flow_speed", v);
+                                }
+                            }
+
+                            Rectangle {
+                                min-height: 1px;
+                                max-height: 1px;
+                                background: #ffffff1a;
+                            }
+                            Text {
+                                text: root.hub-subsections[2];
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: #ffffffa0;
+                            }
+                            SettingRow {
+                                label: root.hud-labels[0];
+                                minimum: 0;
+                                maximum: 200;
+                                value: root.hud-screen-margin;
+                                changed(v) => {
+                                    root.hud-screen-margin = v;
+                                    root.setting-changed("hud.screen_margin", v);
+                                }
+                            }
+                        }
+
+                        // Language.
+                        if root.active-section == 5 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                text: root.language-hint;
+                                wrap: word-wrap;
+                            }
+                            ChoiceItem {
+                                label: "English";
+                                active: root.language == 0;
+                                clicked => { root.setting-changed("language", 0); }
+                            }
+                            ChoiceItem {
+                                label: "简体中文";
+                                active: root.language == 1;
+                                clicked => { root.setting-changed("language", 1); }
+                            }
+                        }
+
+                        // About.
+                        if root.active-section == 6 : VerticalLayout {
+                            spacing: 10px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                spacing: 14px;
+
+                                Image {
+                                    source: @image-url("../assets/logo.png");
+                                    width: 64px;
+                                    height: 64px;
+                                    image-fit: contain;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+
+                                    Text {
+                                        text: root.app-name;
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: root.app-description;
+                                        wrap: word-wrap;
+                                        color: #ffffffb8;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                min-height: 1px;
+                                max-height: 1px;
+                                background: #ffffff1f;
+                            }
+                            for index in [0, 1, 2, 3, 4] : InfoRow {
+                                label: root.about-labels[index];
+                                value: root.about-values[index];
+                                link: index >= 3;
+                                clicked => { root.open-link(index); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

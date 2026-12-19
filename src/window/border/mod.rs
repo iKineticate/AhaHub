@@ -37,21 +37,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
-/// How thick the visible border is, in logical pixels (scaled by the target's DPI).
-const BORDER_THICKNESS: f32 = 4.0;
-
-/// Corner radius of the border's outer edge, in logical pixels (scaled by the
-/// target's DPI).
-const BORDER_RADIUS: f32 = 10.0;
-
 /// Extra room, in logical pixels, that each band window has beyond the ring on
 /// the sides it touches the ring's outer edge: the antialiased edge must not
 /// be clipped by the window itself (the region still clips to the ring).
 const BAND_MARGIN: f32 = 4.0;
-
-/// How often the border thread redraws the colour flow and re-checks the
-/// tracked windows.
-const TICK: Duration = Duration::from_millis(33);
 
 /// Windows the HUD has pinned, as raw addresses (an HWND is not Send).
 static TRACKED_WINDOWS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
@@ -172,7 +161,13 @@ fn border_thread() {
                 .lock()
                 .map(|targets| targets.clone())
                 .unwrap_or_default();
-            let corners = colors::corners(start.elapsed().as_secs_f32());
+            let border_settings = crate::settings::config::get().border;
+            let corners = colors::corners(
+                start.elapsed().as_secs_f32(),
+                border_settings.lightness as f32,
+                border_settings.chroma as f32,
+                border_settings.hue_speed as f32,
+            );
             for (address, border) in borders.iter_mut() {
                 // An untracked border is destroyed on the next tick; don't put
                 // its bands back above the (just unpinned) window in the meantime.
@@ -185,9 +180,14 @@ fn border_thread() {
             }
         }
 
+        // The redraw interval comes from the settings; a changed value takes
+        // effect on the next tick without restarting the thread.
+        let tick = Duration::from_millis(
+            crate::settings::config::get().border.frame_ms.clamp(8, 200) as u64,
+        );
         let now = Instant::now();
         if now >= next_tick {
-            next_tick = now + TICK;
+            next_tick = now + tick;
 
             let targets = TRACKED_WINDOWS
                 .lock()
@@ -233,14 +233,20 @@ fn border_thread() {
                 }
             }
 
-            let corners = colors::corners(start.elapsed().as_secs_f32());
+            let border_settings = crate::settings::config::get().border;
+            let corners = colors::corners(
+                start.elapsed().as_secs_f32(),
+                border_settings.lightness as f32,
+                border_settings.chroma as f32,
+                border_settings.hue_speed as f32,
+            );
             for border in borders.values_mut() {
                 border.position_bands();
                 border.draw_bands(corners);
             }
         }
 
-        wait_for_messages(TICK);
+        wait_for_messages(tick);
     }
 }
 
@@ -287,6 +293,9 @@ struct Border {
     origin: (i32, i32),
     /// Present while the target is visible; the shape the bands redraw.
     ring: Option<render::RingShape>,
+    /// Whether a drawing failure was already logged, so a persistent failure
+    /// is reported once instead of every tick.
+    failure_logged: bool,
 }
 
 impl Border {
@@ -339,6 +348,7 @@ impl Border {
             bands,
             origin: (0, 0),
             ring: None,
+            failure_logged: false,
         })
     }
 
@@ -416,19 +426,73 @@ impl Border {
         let Some(ring) = self.ring else {
             return;
         };
+        let origin = self.origin;
+        let mut failure_logged = self.failure_logged;
         for band in &mut self.bands {
-            band.renderer
-                .draw(&ring, band.rect.x as f32, band.rect.y as f32, corners);
-            band.renderer.present(
-                band.window,
-                self.origin.0 + band.rect.x,
-                self.origin.1 + band.rect.y,
-            );
-            if !band.visible {
-                window::show(band.window);
-                band.visible = true;
+            let width = band.rect.width.max(1) as u32;
+            let height = band.rect.height.max(1) as u32;
+            let x = origin.0 + band.rect.x;
+            let y = origin.1 + band.rect.y;
+
+            // A resize that failed earlier left the renderer at size 0; build
+            // a fresh one for the band's current size instead of drawing into
+            // a bitmap that is not there.
+            if band.renderer.size() != (width, height) {
+                if let Err(error) = band.renderer.recreate(width, height) {
+                    if !failure_logged {
+                        log::warn!("border render target rebuild failed: {error}");
+                        failure_logged = true;
+                    }
+                    continue;
+                }
+            }
+
+            let mut result = band
+                .renderer
+                .draw(&ring, band.rect.x as f32, band.rect.y as f32, corners)
+                .and_then(|()| band.renderer.present(band.window, x, y));
+
+            // The device can be lost at any time (driver update, sleep/wake,
+            // GPU switch). EndDraw reports it; the render target is dead until
+            // it is rebuilt, so rebuild it and draw the frame again.
+            if let Err(error) = &result {
+                if render::is_device_lost(error) {
+                    log::warn!("border device lost ({error}); rebuilding the render target");
+                    result = band
+                        .renderer
+                        .recreate(width, height)
+                        .and_then(|()| {
+                            band.renderer.draw(
+                                &ring,
+                                band.rect.x as f32,
+                                band.rect.y as f32,
+                                corners,
+                            )
+                        })
+                        .and_then(|()| band.renderer.present(band.window, x, y));
+                }
+            }
+
+            match result {
+                Ok(()) => {
+                    if failure_logged {
+                        log::info!("border drawing recovered");
+                        failure_logged = false;
+                    }
+                    if !band.visible {
+                        window::show(band.window);
+                        band.visible = true;
+                    }
+                }
+                Err(error) => {
+                    if !failure_logged {
+                        log::warn!("border draw failed: {error}");
+                        failure_logged = true;
+                    }
+                }
             }
         }
+        self.failure_logged = failure_logged;
     }
 
     fn destroy(&self) {
@@ -510,8 +574,9 @@ fn ring_geometry(target: HWND) -> Option<Geometry> {
     }
 
     let dpi = unsafe { GetDpiForWindow(target) } as f32 / 96.0;
-    let thickness = (BORDER_THICKNESS * dpi).round() as i32;
-    let radius = (BORDER_RADIUS * dpi).round() as i32;
+    let border_settings = crate::settings::config::get().border;
+    let thickness = (border_settings.thickness * dpi as f64).round() as i32;
+    let radius = (border_settings.radius * dpi as f64).round() as i32;
     let margin = (BAND_MARGIN * dpi).round() as i32;
 
     let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };

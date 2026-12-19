@@ -5,7 +5,7 @@
 //! target ignores its surface's alpha channel, so the ring's antialiased edges
 //! would blend against black.
 
-use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, D2DERR_RECREATE_TARGET, HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FILL_MODE_ALTERNATE,
     D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
@@ -17,6 +17,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1Brush, ID2D1DCRenderTarget, ID2D1Factory, ID2D1Geometry,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::{DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HBITMAP,
@@ -84,7 +85,8 @@ impl Renderer {
         }
     }
 
-    /// Resizes the target to match the band window.
+    /// Resizes the target to match the band window. A failed resize leaves the
+    /// renderer at size 0, so the next draw rebuilds it at the right size.
     pub fn resize(&mut self, width: u32, height: u32) {
         if (width, height) == (self.width, self.height) {
             return;
@@ -107,8 +109,31 @@ impl Renderer {
                 self.bitmap = bitmap;
                 self.width = width;
                 self.height = height;
+            } else {
+                // Put the old bitmap back before dropping the new one, and
+                // mark the renderer invalid so the next draw recreates it.
+                SelectObject(self.memory_dc, self.previous_bitmap);
+                let _ = DeleteObject(bitmap.into());
+                self.width = 0;
+                self.height = 0;
             }
         }
+    }
+
+    /// The size of the bitmap the renderer currently holds.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Rebuilds the render target and its bitmap at `width`×`height`. Used
+    /// after a failed resize or a device-lost error (driver update,
+    /// sleep/wake, GPU switch): the render target's device is gone and only a
+    /// new one will work again.
+    pub fn recreate(&mut self, width: u32, height: u32) -> windows::core::Result<()> {
+        let factory = self.factory.clone();
+        let renderer = Self::new(&factory, width.max(1), height.max(1))?;
+        *self = renderer;
+        Ok(())
     }
 
     /// Draws the ring into this band's DIB — the rounded outer rectangle minus a
@@ -118,7 +143,13 @@ impl Renderer {
     ///
     /// `offset_x`/`offset_y` is the band's position inside the full ring, so the
     /// shape and gradient line up across the four bands.
-    pub fn draw(&self, ring: &RingShape, offset_x: f32, offset_y: f32, corners: [[f32; 4]; 4]) {
+    pub fn draw(
+        &self,
+        ring: &RingShape,
+        offset_x: f32,
+        offset_y: f32,
+        corners: [[f32; 4]; 4],
+    ) -> windows::core::Result<()> {
         let target = &self.target;
 
         let stops: Vec<D2D1_GRADIENT_STOP> = (0..4)
@@ -151,70 +182,59 @@ impl Renderer {
             radiusY: hole_radius,
         };
 
-        let (Ok(outer_rounded), Ok(hole_rounded)) = (
-            unsafe {
-                self.factory
-                    .CreateRoundedRectangleGeometry(&outer_rectangle)
-            },
-            unsafe { self.factory.CreateRoundedRectangleGeometry(&hole) },
-        ) else {
-            return;
-        };
-        let (Ok(outer), Ok(hole)) = (
-            outer_rounded.cast::<ID2D1Geometry>(),
-            hole_rounded.cast::<ID2D1Geometry>(),
-        ) else {
-            return;
-        };
-        let geometries = [Some(outer), Some(hole)];
-        let Ok(group) = (unsafe {
-            self.factory
-                .CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &geometries)
-        }) else {
-            return;
-        };
-        let Ok(group) = group.cast::<ID2D1Geometry>() else {
-            return;
-        };
-
         unsafe {
-            target.BeginDraw();
-            target.Clear(Some(&D2D1_COLOR_F {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 0.0,
-            }));
+            let outer_rounded = self
+                .factory
+                .CreateRoundedRectangleGeometry(&outer_rectangle)?;
+            let hole_rounded = self.factory.CreateRoundedRectangleGeometry(&hole)?;
+            let outer = outer_rounded.cast::<ID2D1Geometry>()?;
+            let hole = hole_rounded.cast::<ID2D1Geometry>()?;
+            let geometries = [Some(outer), Some(hole)];
+            let group = self
+                .factory
+                .CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, &geometries)?;
+            let group = group.cast::<ID2D1Geometry>()?;
 
-            let Ok(collection) =
-                target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
-            else {
-                let _ = target.EndDraw(None, None);
-                return;
-            };
-            let properties = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: Vector2 {
-                    x: -offset_x,
-                    y: -offset_y,
-                },
-                endPoint: Vector2 {
-                    x: ring.width - offset_x,
-                    y: ring.height - offset_y,
-                },
-            };
-            let Ok(brush) = target.CreateLinearGradientBrush(&properties, None, &collection) else {
-                let _ = target.EndDraw(None, None);
-                return;
-            };
-            let _ = target.FillGeometry(&group, &brush, None::<&ID2D1Brush>);
-            let _ = target.EndDraw(None, None);
+            target.BeginDraw();
+            let drawn = (|| -> windows::core::Result<()> {
+                target.Clear(Some(&D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.0,
+                }));
+                let collection = target.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )?;
+                let properties = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: Vector2 {
+                        x: -offset_x,
+                        y: -offset_y,
+                    },
+                    endPoint: Vector2 {
+                        x: ring.width - offset_x,
+                        y: ring.height - offset_y,
+                    },
+                };
+                let brush = target.CreateLinearGradientBrush(&properties, None, &collection)?;
+                // FillGeometry has no error return; EndDraw below reports
+                // device-lost failures for the whole frame.
+                target.FillGeometry(&group, &brush, None::<&ID2D1Brush>);
+                Ok(())
+            })();
+            // EndDraw reports the device-lost errors (D2DERR_RECREATE_TARGET),
+            // so it must always be called after BeginDraw and its result kept.
+            let ended = target.EndDraw(None, None);
+            drawn.and(ended)
         }
     }
 
     /// Uploads the DIB to the layered `window`, keeping its current position and
     /// size. This is where the DIB's alpha channel becomes real per-pixel
     /// transparency, so the ring's antialiased edges blend with the desktop.
-    pub fn present(&self, window: HWND, left: i32, top: i32) {
+    pub fn present(&self, window: HWND, left: i32, top: i32) -> windows::core::Result<()> {
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,
@@ -228,7 +248,7 @@ impl Renderer {
             cy: self.height as i32,
         };
         unsafe {
-            let _ = UpdateLayeredWindow(
+            UpdateLayeredWindow(
                 window,
                 Some(self.screen_dc),
                 Some(&destination),
@@ -238,7 +258,7 @@ impl Renderer {
                 COLORREF(0),
                 Some(&blend),
                 ULW_ALPHA,
-            );
+            )
         }
     }
 
@@ -259,6 +279,15 @@ impl Drop for Renderer {
             ReleaseDC(None, self.screen_dc);
         }
     }
+}
+
+/// Whether `error` means the Direct2D/DXGI device was lost and the render
+/// target has to be recreated (driver update, sleep/wake, GPU switch, ...).
+pub fn is_device_lost(error: &windows::core::Error) -> bool {
+    let code = error.code();
+    code == D2DERR_RECREATE_TARGET
+        || code == DXGI_ERROR_DEVICE_REMOVED
+        || code == DXGI_ERROR_DEVICE_RESET
 }
 
 /// Creates a top-down 32-bit DIB and selects it into `memory_dc`.

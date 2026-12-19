@@ -1,7 +1,11 @@
-//! Launching the external programs the HUD offers.
+//! Launching the external programs the HUD offers, and opening web links.
 
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::PCWSTR;
 
 /// Give the new process its own console window instead of attaching it to the
 /// HUD's (debug builds have one, release builds do not).
@@ -37,6 +41,27 @@ pub fn launch_powershell() -> Result<(), String> {
 /// Opens File Explorer at its default view.
 pub fn launch_explorer() -> Result<(), String> {
     spawn("explorer.exe", &[]).map_err(|e| format!("explorer: {e}"))
+}
+
+/// Opens `url` in the default browser.
+pub fn open_url(url: &str) -> Result<(), String> {
+    let wide: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW returns a value greater than 32 on success.
+    if result.0 as usize <= 32 {
+        Err(format!("cannot open {url}"))
+    } else {
+        Ok(())
+    }
 }
 
 /// Starts `program` detached, in its own console window.

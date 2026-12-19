@@ -8,13 +8,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::layered;
 
-/// Opacity steps, in the alpha units layered windows use.
+/// Fully opaque, in the alpha units layered windows use.
 const OPAQUE: u8 = 255;
-const EIGHTY_PERCENT: u8 = 204;
-const FIFTY_PERCENT: u8 = 128;
 
-/// Advances `window`'s opacity one step: 100% → 80% → 50% → 100%, and returns
-/// the new alpha.
+/// Advances `window`'s opacity one step: 100% → the configured first step →
+/// the configured second step → 100%, and returns the new alpha.
 ///
 /// The current step is read back from the window (`GetLayeredWindowAttributes`),
 /// so a window another tool made translucent — or one an earlier click faded —
@@ -26,13 +24,17 @@ pub fn cycle(window: HWND) -> Result<u8, String> {
     Ok(next)
 }
 
-/// Everything above 80% goes to 80%, everything above 50% goes to 50%, and 50%
-/// or below goes back to fully opaque.
+/// The cycle thresholds come from the settings: anything above the first step
+/// goes to the first step, anything above the second goes to the second, and
+/// the rest goes back to fully opaque.
 fn next_opacity(current: u8) -> u8 {
-    if current > EIGHTY_PERCENT {
-        EIGHTY_PERCENT
-    } else if current > FIFTY_PERCENT {
-        FIFTY_PERCENT
+    let settings = crate::settings::config::get().window;
+    let high = crate::settings::config::alpha_from_percent(settings.transparency_high);
+    let low = crate::settings::config::alpha_from_percent(settings.transparency_low);
+    if current > high {
+        high
+    } else if current > low {
+        low
     } else {
         OPAQUE
     }

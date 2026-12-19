@@ -20,15 +20,15 @@ use strum::{EnumIter, EnumProperty, EnumString, IntoEnumIterator, IntoStaticStr}
 /// Stable id for every button; its variant name is the string the UI sends back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr, EnumProperty)]
 pub enum ButtonId {
-    #[strum(props(Name = "Window", Badge = "Transparent", BadgeColor = "Pink"))]
+    #[strum(props(BadgeColor = "Pink"))]
     WindowsTransparent,
-    #[strum(props(Name = "Window", Badge = "Maximize", BadgeColor = "Red"))]
+    #[strum(props(BadgeColor = "Red"))]
     WindowMaximize,
-    #[strum(props(Name = "Window", Badge = "Overlay", BadgeColor = "Red"))]
+    #[strum(props(BadgeColor = "Red"))]
     WindowsOverlay,
-    #[strum(props(Name = "Window", Badge = "Focus", BadgeColor = "Orange"))]
+    #[strum(props(BadgeColor = "Orange"))]
     WindowFocus,
-    #[strum(props(Name = "Window", Badge = "Top", BadgeColor = "Orange"))]
+    #[strum(props(BadgeColor = "Orange"))]
     WindowsTop,
     #[strum(to_string = "Hub Theme")]
     HubTheme,
@@ -59,16 +59,14 @@ enum BadgeColor {
 /// An optional secondary text with a fixed color, shown on the right.
 #[derive(Debug, Clone)]
 pub struct Badge {
-    pub text: &'static str,
+    pub text: String,
     pub color: (u8, u8, u8),
 }
 
-/// A button's static definition.
+/// A button's definition.
 #[derive(Debug, Clone)]
 pub struct ButtonDef {
     pub id: ButtonId,
-    pub label: &'static str,
-    pub badge: Option<Badge>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +92,8 @@ pub enum Action {
     LaunchTerminal,
     /// Open File Explorer.
     LaunchExplorer,
+    /// Open the settings window.
+    OpenSettings,
 }
 
 impl ButtonId {
@@ -112,20 +112,54 @@ impl ButtonId {
         code.parse().ok()
     }
 
-    /// Main text (gradient-colored).
-    pub fn label(self) -> &'static str {
-        self.get_str("Name").unwrap_or_else(|| self.code())
+    /// Translation key for the main label.
+    fn label_key(self) -> &'static str {
+        match self {
+            ButtonId::WindowsTransparent
+            | ButtonId::WindowMaximize
+            | ButtonId::WindowsOverlay
+            | ButtonId::WindowFocus
+            | ButtonId::WindowsTop => "button.window.label",
+            ButtonId::HubTheme => "button.theme.label",
+            ButtonId::Alacritty => "button.alacritty.label",
+            ButtonId::Terminal => "button.terminal.label",
+            ButtonId::Explorer => "button.explorer.label",
+            ButtonId::Settings => "button.settings.label",
+            ButtonId::Keycast => "button.keycast.label",
+            ButtonId::Hide => "button.hide.label",
+            ButtonId::Exit => "button.exit.label",
+        }
+    }
+
+    /// Translation key for the badge, if the button has one.
+    fn badge_key(self) -> Option<&'static str> {
+        match self {
+            ButtonId::WindowsTransparent => Some("button.transparent.badge"),
+            ButtonId::WindowMaximize => Some("button.maximize.badge"),
+            ButtonId::WindowsOverlay => Some("button.overlay.badge"),
+            ButtonId::WindowFocus => Some("button.focus.badge"),
+            ButtonId::WindowsTop => Some("button.top.badge"),
+            _ => None,
+        }
+    }
+
+    /// Main text (gradient-colored), in the current language.
+    pub fn label(self) -> String {
+        rust_i18n::t!(self.label_key()).to_string()
     }
 
     /// Optional fixed-color secondary text shown on the right of the button.
     pub fn badge(self) -> Option<Badge> {
-        let text = self.get_str("Badge")?;
+        let key = self.badge_key()?;
         let badge_color = self.get_str("BadgeColor")?.parse::<BadgeColor>().ok()?;
         let r = badge_color.get_str("Red")?.parse::<u8>().ok()?;
         let g = badge_color.get_str("Green")?.parse::<u8>().ok()?;
         let b = badge_color.get_str("Blue")?.parse::<u8>().ok()?;
         let color = (r, g, b);
-        Some(Badge { text, color })
+        Some(Badge {
+            text: rust_i18n::t!(key).to_string(),
+            color,
+        })
     }
 
     /// Runs the button's action. Wire the real feature for each id here.
@@ -140,6 +174,7 @@ impl ButtonId {
             ButtonId::Alacritty => return Action::LaunchAlacritty,
             ButtonId::Terminal => return Action::LaunchTerminal,
             ButtonId::Explorer => return Action::LaunchExplorer,
+            ButtonId::Settings => return Action::OpenSettings,
             _ => log::info!("[action] {:?}", self),
         }
         Action::Continue
@@ -156,19 +191,14 @@ fn visual_weight(text: &str) -> usize {
 
 /// A cheap initial guess used before the real measured widths arrive.
 pub fn sorted_buttons() -> Vec<ButtonDef> {
-    let mut defs: Vec<ButtonDef> = ButtonId::all()
-        .map(|id| ButtonDef {
-            id,
-            label: id.label(),
-            badge: id.badge(),
-        })
-        .collect();
+    let mut defs: Vec<ButtonDef> = ButtonId::all().map(|id| ButtonDef { id }).collect();
     defs.sort_by_key(|button| {
-        let total = visual_weight(button.label)
+        let total = visual_weight(&button.id.label())
             + button
-                .badge
+                .id
+                .badge()
                 .as_ref()
-                .map_or(0, |badge| visual_weight(badge.text));
+                .map_or(0, |badge| visual_weight(&badge.text));
         std::cmp::Reverse(total)
     });
     defs

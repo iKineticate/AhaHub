@@ -4,6 +4,7 @@
 
 mod app;
 mod hud;
+mod i18n;
 mod keycast;
 mod launcher;
 mod settings;
@@ -20,21 +21,24 @@ use slint::{ComponentHandle, Image, Timer, TimerMode, VecModel};
 
 slint::include_modules!();
 
-pub const APP_NAME: &str = env!("CARGO_PKG_NAME");
+rust_i18n::i18n!("locales", fallback = "en");
 
-// Distance from the right screen edge, in physical pixels.
-const SCREEN_MARGIN: i32 = 16;
+pub const APP_NAME: &str = env!("CARGO_PKG_NAME");
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     let _single_instance = app::claim_single_instance()?;
 
+    i18n::set_language(&settings::config::get().language);
+
     // Showing the HUD activates it once (its no-activate style is applied a
     // moment later), so remember what had the focus and give it back.
     let focus_before_hud = window::focus::foreground_window();
 
     let ui = MainWindow::new()?;
+    ui.global::<Theme>()
+        .set_scheme(settings::config::get().hud.scheme);
 
     // Build the button model. The initial order is a rough guess; the real
     // order is computed from measured pixel widths further down.
@@ -108,19 +112,24 @@ fn main() -> Result<()> {
         }
     });
 
-    // Drive the flowing-gradient clock. 30 fps is plenty for such a slow,
-    // smooth flow and roughly halves the per-frame GPU work versus 60 fps.
-    let weak = ui.as_weak();
-    let start = Instant::now();
-    let timer = Timer::default();
-    timer.start(TimerMode::Repeated, Duration::from_millis(33), move || {
-        if let Some(ui) = weak.upgrade() {
-            ui.set_flow_time(start.elapsed().as_secs_f32());
-        }
-    });
+    // Drive the flowing-gradient clock. The settings window can change both
+    // the frame rate and the flow's speed; the timer picks both up live, and
+    // restarts itself with a new period when the frame rate changes.
+    let flow_timer = Rc::new(Timer::default());
+    let flow_interval_ms = Rc::new(Cell::new(0u64));
+    start_flow_timer(
+        flow_timer.clone(),
+        ui.as_weak(),
+        Instant::now(),
+        flow_interval_ms.clone(),
+    );
 
+    // The settings window, while open. Held here so it stays alive after the
+    // click handler returns.
+    let settings_window: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
     ui.on_button_clicked({
         let weak = ui.as_weak();
+        let settings_window = settings_window.clone();
         move |code| {
             let Some(ui) = weak.upgrade() else {
                 return;
@@ -140,6 +149,7 @@ fn main() -> Result<()> {
                     let count = theme.get_scheme_count().max(1);
                     let next = (theme.get_scheme() + 1) % count;
                     theme.set_scheme(next);
+                    settings::config::update(|config| config.hud.scheme = next);
                     log::info!("gradient scheme -> {next}");
                 }
 
@@ -167,7 +177,8 @@ fn main() -> Result<()> {
                             log::info!("focused window is now maximized");
                         }
                         Ok(window::MaximizeOutcome::RestoredToShrunkWindow) => {
-                            log::info!("focused window restored to 80% and centered");
+                            let percent = settings::config::get().window.maximize_shrink;
+                            log::info!("focused window restored to {percent}% and centered");
                         }
                         Err(e) => log::warn!("cannot maximize: {e}"),
                     }
@@ -210,6 +221,70 @@ fn main() -> Result<()> {
                     Ok(()) => log::info!("File Explorer launched"),
                     Err(e) => log::warn!("cannot launch File Explorer: {e}"),
                 },
+                hud::Action::OpenSettings => {
+                    // One settings window at a time: a second press replaces
+                    // the open one, which also refreshes its values.
+                    let mut slot = settings_window.borrow_mut();
+                    if let Some(previous) = slot.take() {
+                        let _ = previous.hide();
+                    }
+                    let hud = ui.as_weak();
+                    let applied_language = Rc::new(RefCell::new(settings::config::get().language));
+                    let model_for_language = model.clone();
+                    let defs_for_language = defs_rc.clone();
+                    let measured_for_language = measured_by_code.clone();
+                    let sort_done_for_language = width_sort_done.clone();
+                    let on_changed: Rc<dyn Fn()> = Rc::new(move || {
+                        let Some(ui) = hud.upgrade() else {
+                            return;
+                        };
+                        let config = settings::config::get();
+                        // A new language: rebuild the rows with the new labels and
+                        // re-measure them, so the width sort and glow masks follow
+                        // the (differently wide) translated text.
+                        if *applied_language.borrow() != config.language {
+                            *applied_language.borrow_mut() = config.language.clone();
+                            sort_done_for_language.set(false);
+                            measured_for_language.borrow_mut().clear();
+                            let rows: Vec<ButtonData> =
+                                defs_for_language.iter().map(hud::to_row).collect();
+                            model_for_language.set_vec(rows);
+                            // Ask the rebuilt rows to report their widths. The
+                            // tick has to change after the new delegates exist,
+                            // otherwise they see it only as their initial value.
+                            let weak_for_tick = ui.as_weak();
+                            Timer::single_shot(Duration::from_millis(80), move || {
+                                if let Some(ui) = weak_for_tick.upgrade() {
+                                    ui.set_measure_tick(ui.get_measure_tick() + 1);
+                                }
+                            });
+                        }
+                        ui.global::<Theme>().set_scheme(config.hud.scheme);
+                        if let Ok(hud_window) = slint_window::to_hwnd(&ui) {
+                            if let Err(e) = hud::ensure_docked(hud_window, config.hud.screen_margin)
+                            {
+                                log::error!("overlay re-dock failed: {e}");
+                            }
+                        }
+                    });
+                    // Closing the settings window drops its instance (and with
+                    // it the native window and its GPU resources). The drop has
+                    // to wait until the close callback has returned — the
+                    // window is still running its own event handler there.
+                    let release = {
+                        let slot = settings_window.clone();
+                        Rc::new(move || {
+                            let slot = slot.clone();
+                            Timer::single_shot(Duration::from_millis(1), move || {
+                                *slot.borrow_mut() = None;
+                            });
+                        }) as Rc<dyn Fn()>
+                    };
+                    match settings::open(on_changed, release) {
+                        Ok(window) => *slot = Some(window),
+                        Err(e) => log::warn!("cannot open settings: {e}"),
+                    }
+                }
                 hud::Action::Continue => {}
             }
         }
@@ -229,7 +304,9 @@ fn main() -> Result<()> {
                         if let Err(e) = window::make_overlay(hud_window) {
                             log::error!("overlay initialize failed: {e}");
                         }
-                        if let Err(e) = hud::dock_right(hud_window, SCREEN_MARGIN) {
+                        if let Err(e) =
+                            hud::dock_right(hud_window, settings::config::get().hud.screen_margin)
+                        {
                             log::error!("overlay dock failed: {e}");
                         }
                     }
@@ -260,13 +337,27 @@ fn main() -> Result<()> {
     // which moves its right edge. Re-check the docking position periodically;
     // `ensure_docked` does nothing when the window is already in place.
     let weak = ui.as_weak();
+    let settings_window_for_poll = settings_window.clone();
     let redock = Timer::default();
     redock.start(TimerMode::Repeated, Duration::from_millis(250), move || {
+        // Slint only hides a window closed through its title bar without
+        // telling the app about it, so release the settings window once it is
+        // no longer visible.
+        let settings_hidden = settings_window_for_poll
+            .borrow()
+            .as_ref()
+            .is_some_and(|window| !window.window().is_visible());
+        if settings_hidden {
+            *settings_window_for_poll.borrow_mut() = None;
+            log::info!("settings window closed; released");
+        }
         if let Some(ui) = weak.upgrade() {
             let Ok(hud_window) = slint_window::to_hwnd(&ui) else {
                 return;
             };
-            if let Err(e) = hud::ensure_docked(hud_window, SCREEN_MARGIN) {
+            if let Err(e) =
+                hud::ensure_docked(hud_window, settings::config::get().hud.screen_margin)
+            {
                 log::error!("overlay re-dock failed: {e}");
             }
             // Another window can be raised above the HUD between clicks (a game
@@ -293,4 +384,32 @@ fn main() -> Result<()> {
 
     ui.run()?;
     Ok(())
+}
+
+/// Starts (or restarts) the timer that drives the flowing gradient. It reads
+/// the settings on every tick, so a changed flow speed applies at once; a
+/// changed frame rate restarts the timer with the new period.
+fn start_flow_timer(
+    timer: Rc<Timer>,
+    weak: slint::Weak<MainWindow>,
+    start: Instant,
+    interval_ms: Rc<Cell<u64>>,
+) {
+    let interval = Duration::from_millis(settings::config::get().hud.flow_interval());
+    interval_ms.set(interval.as_millis() as u64);
+    let timer_for_callback = timer.clone();
+    timer.start(TimerMode::Repeated, interval, move || {
+        let hud_settings = settings::config::get().hud;
+        if hud_settings.flow_interval() != interval_ms.get() {
+            start_flow_timer(
+                timer_for_callback.clone(),
+                weak.clone(),
+                start,
+                interval_ms.clone(),
+            );
+        }
+        if let Some(ui) = weak.upgrade() {
+            ui.set_flow_time(start.elapsed().as_secs_f32() * hud_settings.flow_speed as f32);
+        }
+    });
 }

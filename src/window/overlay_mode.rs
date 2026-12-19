@@ -1,4 +1,4 @@
-//! Overlay mode: one window at most, click-through, 80% opaque, topmost.
+//! Overlay mode: one window at most, click-through, translucent, topmost.
 
 use std::sync::Mutex;
 
@@ -7,8 +7,11 @@ use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
 use super::{click_through, topmost, transparent};
 
-/// Opacity an overlay window gets (80%).
-const OVERLAY_ALPHA: u8 = 204;
+/// The opacity an overlay window gets, from the settings.
+fn overlay_alpha() -> u8 {
+    let settings = crate::settings::config::get().window;
+    crate::settings::config::alpha_from_percent(settings.overlay_opacity)
+}
 
 /// What [`enter`] and [`leave`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +27,9 @@ pub enum OverlayOutcome {
 struct Overlay {
     window: isize,
     previous_alpha: u8,
+    /// The opacity overlay mode applied, so leaving knows what to undo even if
+    /// the setting changed while the window was in overlay mode.
+    applied_alpha: u8,
     /// Whether *we* made the window topmost. A window that was already topmost
     /// (e.g. pinned with the Top row) keeps that state and its border.
     topmost_added: bool,
@@ -45,12 +51,14 @@ pub fn enter(window: HWND) -> Result<(), String> {
 
     let previous_alpha = transparent::alpha_of(window);
     let topmost_added = !topmost::is_topmost(window);
+    let applied_alpha = overlay_alpha();
     let overlay = Overlay {
         window: window.0 as isize,
         previous_alpha,
+        applied_alpha,
         topmost_added,
     };
-    if let Err(error) = apply(window, topmost_added) {
+    if let Err(error) = apply(window, topmost_added, applied_alpha) {
         // Undo the part that did apply. A half-entered window must not stay
         // click-through untracked, or the next press would create a second
         // click-through window.
@@ -86,11 +94,11 @@ pub fn is_active(window: HWND) -> bool {
         .unwrap_or(false)
 }
 
-fn apply(window: HWND, make_topmost: bool) -> Result<(), String> {
+fn apply(window: HWND, make_topmost: bool, alpha: u8) -> Result<(), String> {
     // Click-through first: it adds WS_EX_LAYERED when needed, and the opacity
     // below then sets the alpha on the layered window.
     click_through::add(window)?;
-    transparent::set_alpha(window, OVERLAY_ALPHA)?;
+    transparent::set_alpha(window, alpha)?;
     if make_topmost {
         // The topmost border is only attached by the Top row; overlay mode
         // stays topmost without one.
@@ -107,7 +115,7 @@ fn restore(overlay: &Overlay) {
     click_through::remove(window);
     // Only undo the opacity overlay mode set. A Transparent press while in
     // overlay mode changed it on purpose and keeps its own value.
-    if transparent::alpha_of(window) == OVERLAY_ALPHA {
+    if transparent::alpha_of(window) == overlay.applied_alpha {
         let _ = transparent::set_alpha(window, overlay.previous_alpha);
     }
     if overlay.topmost_added {

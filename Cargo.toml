@@ -2,14 +2,20 @@
 name = "ahahub"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+authors = ["iKineticate"]
+repository = "https://github.com/iKineticate/AhaHub"
 
 [dependencies]
 anyhow = "1"
 log = "0.4"
 env_logger = "0.11"
+serde = { version = "1", features = ["derive"] }
 slint = { version = "1.19.1", features = ["raw-window-handle-06"] }
+rust-i18n = "4.2.4"
 raw-window-handle = "0.6.2"
 strum = { version = "0.28", features = ["derive"] }
+toml = "1.2.3+spec-1.1.0"
 windows-numerics = "0.101.0"
 
 [dependencies.windows]
@@ -32,11 +38,13 @@ features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_System_LibraryLoader",
     "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_HiDpi",
 ]
 
 [build-dependencies]
 slint-build = "1.19.1"
+embed-resource = "3.0.12"
 
 [profile.release]
 lto = "fat"

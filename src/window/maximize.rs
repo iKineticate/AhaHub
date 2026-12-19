@@ -8,10 +8,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::size::{WindowSize, work_area_rect};
 
-/// A maximised window shrinks to this fraction of its maximised size and is
-/// centred on the work area.
-const SHRUNK_SIZE: f32 = 0.8;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MaximizeOutcome {
     SkippedFullscreen,
@@ -19,7 +15,8 @@ pub enum MaximizeOutcome {
     RestoredToShrunkWindow,
 }
 
-/// Maximises `window`, or shrinks it to 80% (centred) when it is maximised.
+/// Maximises `window`, or shrinks it to the configured percentage (centred)
+/// when it is maximised.
 ///
 /// A window that fills the screen is left alone: there is nothing to maximise.
 pub fn toggle(window: HWND) -> Result<MaximizeOutcome, String> {
@@ -39,22 +36,27 @@ pub fn toggle(window: HWND) -> Result<MaximizeOutcome, String> {
             }
         }
         WindowSize::Maximized => {
-            shrink_to_eighty_percent(window)?;
+            shrink_and_centre(window)?;
             Ok(MaximizeOutcome::RestoredToShrunkWindow)
         }
     }
 }
 
-/// Restores `window` from maximised and puts it at 80% of its maximised size,
-/// centred on the monitor's work area.
-fn shrink_to_eighty_percent(window: HWND) -> Result<(), String> {
+/// Restores `window` from maximised and puts it at the configured percentage of
+/// its maximised size, centred on the monitor's work area.
+fn shrink_and_centre(window: HWND) -> Result<(), String> {
     let mut maximized_rect = RECT::default();
     unsafe { GetWindowRect(window, &mut maximized_rect) }
         .map_err(|error| format!("GetWindowRect failed: {error}"))?;
     let work_area = work_area_rect(window).ok_or("cannot find the window's monitor")?;
 
-    let width = ((maximized_rect.right - maximized_rect.left) as f32 * SHRUNK_SIZE).round() as i32;
-    let height = ((maximized_rect.bottom - maximized_rect.top) as f32 * SHRUNK_SIZE).round() as i32;
+    let shrink = crate::settings::config::get()
+        .window
+        .maximize_shrink
+        .clamp(10, 100) as f32
+        / 100.0;
+    let width = ((maximized_rect.right - maximized_rect.left) as f32 * shrink).round() as i32;
+    let height = ((maximized_rect.bottom - maximized_rect.top) as f32 * shrink).round() as i32;
     let left = work_area.left + (work_area.right - work_area.left - width) / 2;
     let top = work_area.top + (work_area.bottom - work_area.top - height) / 2;
 

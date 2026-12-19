@@ -1,10 +1,10 @@
-# ahahub
+# AhaHub
 
 **English** | [中文](README-zh.md)
 
 A visual-effects Windows HUD with window management and more.
 
-![The HUD](screenshots/overlay-glow-idle.png)
+![The HUD](screenshots/ahahub.png)
 
 ## Requirements
 
@@ -33,16 +33,16 @@ The on-screen order is by measured width, so this list is not the visual order.
 | --- | --- | --- |
 | Window | Top | Toggles always-on-top on the focused window; the pinned window gets a gradient border |
 | Window | Focus | *placeholder* |
-| Window | Maximize | Maximises the focused window; a maximised window shrinks to 80% of its size, centred, and a window that fills the screen is left alone |
-| Window | Transparent | Cycles the window's opacity: 100% → 80% → 50% → 100% |
-| Window | Overlay | Puts the focused window into overlay mode: click-through, 80% opacity, always-on-top without a border. At most one window at a time; clicking the row again restores the overlay window whatever has the focus |
+| Window | Maximize | Maximises the focused window; a maximised window shrinks to 80% of its size (configurable), centred, and a window that fills the screen is left alone |
+| Window | Transparent | Cycles the window's opacity: 100% → 80% → 50% → 100% (both steps are configurable) |
+| Window | Overlay | Puts the focused window into overlay mode: click-through, 80% opacity (configurable), always-on-top without a border. At most one window at a time; clicking the row again restores the overlay window whatever has the focus |
 | Terminal | — | Opens Windows Terminal running PowerShell (falls back to `powershell.exe`) |
 | Alacritty | — | Opens Alacritty with its default configuration |
 | Explorer | — | Opens File Explorer |
 | Gradient | — | Cycles the gradient scheme |
 | Keycast | — | *placeholder — on-screen key display* |
 | Hide | — | *placeholder* |
-| Settings | — | *placeholder* |
+| Settings | — | Opens the settings window for the border, window-action and HUD settings; its About section shows the name, version and license |
 | Exit | — | Quits the HUD |
 
 Placeholders log an `[action]` line and do nothing else.
@@ -54,6 +54,7 @@ src/
 ├─ main.rs              app wiring: UI setup, timers, click dispatch
 ├─ slint_window.rs      Slint window → HWND
 ├─ launcher.rs          opening external programs (Alacritty / terminal / Explorer)
+├─ i18n.rs              language list and the rust-i18n glue (English by default)
 ├─ app/                 process startup
 │  ├─ mod.rs            single instance + UIAccess, in the right order
 │  ├─ single_instance.rs global mutex
@@ -64,7 +65,9 @@ src/
 │  ├─ glow.rs           per-row glow masks
 │  └─ rows.rs           button definition → row data
 ├─ keycast/             on-screen key window (placeholder)
-├─ settings/            settings window (placeholder)
+├─ settings/            settings window
+│  ├─ mod.rs            creating, filling and wiring the window
+│  └─ config.rs         TOML config: load, defaults, clamping, one global accessor
 └─ window/              everything that talks to Windows about windows
    ├─ mod.rs            running an action on the focused window
    ├─ border/           gradient border around pinned windows
@@ -86,8 +89,61 @@ src/
 ui/                     Slint UI sources
 ├─ main.slint           window layout, timers, width measurement
 ├─ button.slint         one row: glow, label, badge, hover
+├─ settings.slint       settings window: navigation column, one page per button, About
 └─ theme.slint          OKLCH gradient engine and the five schemes
+
+locales/                rust-i18n translation tables
+├─ en.yml               English (source language, fallback)
+└─ zh-CN.yml            Simplified Chinese
+
+assets/                 packaging resources
+├─ logo.ico             application / window icon
+└─ logo.png             256px icon used inside the UI (extracted from logo.ico)
 ```
+
+## Settings
+
+The **Settings** row opens a settings window. Its left side is a navigation column; every page belongs to one button or feature:
+
+| Page | Contents |
+| --- | --- |
+| Window · Top | Pinned-window border: thickness, corner radius, hue speed, OKLCH lightness/chroma, redraw interval |
+| Window · Maximize | Percentage a maximised window shrinks to on the next Maximize press |
+| Window · Transparent | The two opacity steps of the Transparent row |
+| Window · Overlay | Opacity of the overlay window |
+| Hub | Three sub-sections: Theme (gradient scheme), Flow (frame rate/speed), Layout (HUD distance from the right edge) |
+| Language | Interface language (English / 简体中文), applies immediately |
+| About | Application name, description, version, MIT license, author, plus links to the repository (AhaHub) and Slint |
+
+Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml`; missing keys fall back to the defaults, so the file can also be edited by hand (out-of-range values are clamped).
+
+| Section | Key | Default | Meaning |
+| --- | --- | --- | --- |
+| root | `language` | `en` | interface language: `en`, `zh-CN` |
+| border | `thickness` | 4.0 | visible border thickness (logical px, scaled by the target's DPI) |
+| border | `radius` | 10.0 | outer corner radius (logical px) |
+| border | `hue_speed` | 90.0 | hue wheel speed (degrees per second) |
+| border | `lightness` | 0.82 | OKLCH lightness (0.50–0.95) |
+| border | `chroma` | 0.19 | OKLCH chroma (0–0.30) |
+| border | `frame_ms` | 33 | redraw interval (ms, 8–200) |
+| window | `maximize_shrink` | 80 | percentage a maximised window shrinks to on the next Maximize press |
+| window | `transparency_high` | 80 | first Transparent step (%) |
+| window | `transparency_low` | 50 | second Transparent step (%) |
+| window | `overlay_opacity` | 80 | overlay window opacity (%) |
+| hud | `flow_fps` | 30 | frames per second of the flowing gradient (1–120) |
+| hud | `flow_speed` | 1.0 | flow speed multiplier (0.1–5.0) |
+| hud | `screen_margin` | 16 | distance from the right screen edge (physical px) |
+| hud | `scheme` | 0 | gradient scheme (0–4; the Gradient row writes it back too) |
+
+There is one live copy per process — a global `LazyLock<RwLock<Config>>` in `config.rs`: readers take a snapshot (the border thread once per tick), and the settings window writes through one `update()` that clamps, saves and hands back the snapshot. That avoids threading a handle through the border thread, the window actions and every Slint callback, and changes need no restart.
+
+## Languages
+
+Translations use [`rust-i18n`](https://github.com/longbridge/rust-i18n): the tables live in `locales/en.yml` (source language and fallback) and `locales/zh-CN.yml`, and are embedded at compile time by `rust_i18n::i18n!("locales", fallback = "en")` in `src/main.rs`, so no translation files are needed at runtime.
+
+English is the default. Switching on the **Language** page of the settings window applies immediately — HUD button labels, the settings window itself and the About page all change, and the choice is saved to the `language` key of `config.toml`. The HUD measures its rows' widths to sort them, so it re-measures and re-sorts after a language switch.
+
+To add a language, add `locales/<locale>.yml` and register it in `LANGUAGES` in `src/i18n.rs` (the locale id must match the file name; the display name is written in the language itself).
 
 ## Notes
 
@@ -102,8 +158,9 @@ ui/                     Slint UI sources
 - The border around a pinned window lives on its own thread and is made of four
   thin, layered, click-through band windows (top, bottom, left, right) placed
   directly below the window. It follows moves immediately via
-  `EVENT_OBJECT_LOCATIONCHANGE` and is redrawn at 30 Hz; the colours are a
-  fixed-lightness OKLCH hue wheel. The border disappears when the window is
+  `EVENT_OBJECT_LOCATIONCHANGE` and is redrawn at the configured interval
+  (33 ms by default); the colours are an OKLCH hue wheel whose lightness,
+  chroma and speed are configurable. The border disappears when the window is
   minimized, closed, or loses its topmost state.
 - The border is drawn with Direct2D into a 32-bit DIB and uploaded with
   `UpdateLayeredWindow` for real per-pixel alpha. Splitting it into four bands

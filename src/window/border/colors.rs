@@ -6,9 +6,12 @@
 
 /// Corner colours (sRGB, straight alpha) in the order the four edges expect:
 /// top-left, top-right, bottom-right, bottom-left.
-pub fn corners(elapsed_seconds: f32) -> [[f32; 4]; 4] {
-    let base_hue = (elapsed_seconds * 90.0) % 360.0;
-    let corner = |offset: f32| oklch_to_srgb(0.82, 0.19, (base_hue + offset) % 360.0);
+///
+/// `hue_speed` is in degrees per second; `lightness` and `chroma` are the
+/// OKLCH coordinates of the wheel.
+pub fn corners(elapsed_seconds: f32, lightness: f32, chroma: f32, hue_speed: f32) -> [[f32; 4]; 4] {
+    let base_hue = (elapsed_seconds * hue_speed) % 360.0;
+    let corner = |offset: f32| oklch_to_srgb(lightness, chroma, (base_hue + offset) % 360.0);
     [corner(0.0), corner(90.0), corner(180.0), corner(270.0)]
 }
 

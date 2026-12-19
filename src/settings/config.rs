@@ -1,0 +1,269 @@
+//! User settings, stored as TOML in `%APPDATA%\ahahub\config.toml`.
+//!
+//! The live values live behind a global [`RwLock`] (see [`CONFIG`]): the
+//! Settings window writes through [`update`], while the border thread, the
+//! window actions and the HUD take snapshots with [`get`]. Every field has a
+//! default and unknown keys are ignored, so the file only needs to contain
+//! what the user changed.
+
+use std::path::PathBuf;
+use std::sync::{LazyLock, RwLock};
+
+use serde::{Deserialize, Serialize};
+
+/// Settings for the border around pinned windows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BorderSettings {
+    /// Visible border thickness, in logical pixels.
+    pub thickness: f64,
+    /// Corner radius of the border's outer edge, in logical pixels.
+    pub radius: f64,
+    /// How fast the hue wheel turns, in degrees per second.
+    pub hue_speed: f64,
+    /// OKLCH lightness of the flowing colours (0.5 .. 0.95).
+    pub lightness: f64,
+    /// OKLCH chroma of the flowing colours (0 .. 0.3).
+    pub chroma: f64,
+    /// Redraw interval of the border thread, in milliseconds.
+    pub frame_ms: i32,
+}
+
+impl Default for BorderSettings {
+    fn default() -> Self {
+        Self {
+            thickness: 4.0,
+            radius: 10.0,
+            hue_speed: 90.0,
+            lightness: 0.82,
+            chroma: 0.19,
+            frame_ms: 33,
+        }
+    }
+}
+
+/// Settings for the window actions (Maximize, Transparent, Overlay).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowSettings {
+    /// A maximised window shrinks to this percentage when Maximize is pressed
+    /// again.
+    pub maximize_shrink: i32,
+    /// First transparency step: 100% → this → `transparency_low` → 100%.
+    pub transparency_high: i32,
+    /// Second transparency step.
+    pub transparency_low: i32,
+    /// Opacity of a window in overlay mode.
+    pub overlay_opacity: i32,
+}
+
+impl Default for WindowSettings {
+    fn default() -> Self {
+        Self {
+            maximize_shrink: 80,
+            transparency_high: 80,
+            transparency_low: 50,
+            overlay_opacity: 80,
+        }
+    }
+}
+
+/// Settings for the HUD itself.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HudSettings {
+    /// Frames per second of the flowing gradient.
+    pub flow_fps: i32,
+    /// Speed multiplier of the flow (1.0 = normal).
+    pub flow_speed: f64,
+    /// Distance from the right screen edge, in physical pixels.
+    pub screen_margin: i32,
+    /// Selected gradient colour scheme (0 .. 4).
+    pub scheme: i32,
+}
+
+impl Default for HudSettings {
+    fn default() -> Self {
+        Self {
+            flow_fps: 30,
+            flow_speed: 1.0,
+            screen_margin: 16,
+            scheme: 0,
+        }
+    }
+}
+
+/// Everything the user can customise.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Locale id, matching a file in `locales/` (English by default).
+    pub language: String,
+    pub border: BorderSettings,
+    pub window: WindowSettings,
+    pub hud: HudSettings,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            language: crate::i18n::DEFAULT_LANGUAGE.into(),
+            border: BorderSettings::default(),
+            window: WindowSettings::default(),
+            hud: HudSettings::default(),
+        }
+    }
+}
+
+impl Config {
+    /// Keeps every value inside the range the Settings window offers, so a
+    /// hand-edited file cannot make the border or the HUD unusable.
+    pub fn sanitized(mut self) -> Self {
+        if !crate::i18n::is_supported(&self.language) {
+            self.language = crate::i18n::DEFAULT_LANGUAGE.into();
+        }
+        self.border.thickness = self.border.thickness.clamp(1.0, 12.0);
+        self.border.radius = self.border.radius.clamp(0.0, 30.0);
+        self.border.hue_speed = self.border.hue_speed.clamp(0.0, 360.0);
+        self.border.lightness = self.border.lightness.clamp(0.5, 0.95);
+        self.border.chroma = self.border.chroma.clamp(0.0, 0.3);
+        self.border.frame_ms = self.border.frame_ms.clamp(8, 200);
+
+        self.window.maximize_shrink = self.window.maximize_shrink.clamp(10, 100);
+        self.window.transparency_high = self.window.transparency_high.clamp(2, 99);
+        self.window.transparency_low = self.window.transparency_low.clamp(1, 98);
+        if self.window.transparency_low >= self.window.transparency_high {
+            self.window.transparency_low = self.window.transparency_high - 1;
+        }
+        self.window.overlay_opacity = self.window.overlay_opacity.clamp(1, 100);
+
+        self.hud.flow_fps = self.hud.flow_fps.clamp(1, 120);
+        self.hud.flow_speed = self.hud.flow_speed.clamp(0.1, 5.0);
+        self.hud.screen_margin = self.hud.screen_margin.clamp(0, 400);
+        self.hud.scheme = self.hud.scheme.clamp(0, 4);
+        self
+    }
+}
+
+/// Where the settings file lives: `%APPDATA%\ahahub\config.toml`.
+pub fn path() -> PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("ahahub").join("config.toml")
+}
+
+/// The live settings, loaded on first use.
+///
+/// A `LazyLock` of an immutable `Config` would force a restart for every
+/// change; a plain `Arc<Config>` passed down the call tree would have to be
+/// plumbed through the border thread, the window actions and every Slint
+/// callback. One process-wide `RwLock` keeps reads cheap (the border thread
+/// takes a snapshot per tick) and gives the Settings window a single place to
+/// write through.
+pub static CONFIG: LazyLock<RwLock<Config>> = LazyLock::new(|| RwLock::new(load()));
+
+/// A snapshot of the current settings.
+pub fn get() -> Config {
+    CONFIG
+        .read()
+        .map(|config| config.clone())
+        .unwrap_or_default()
+}
+
+/// Applies `change` to the live settings, saves them, and returns the new
+/// snapshot.
+pub fn update(change: impl FnOnce(&mut Config)) -> Config {
+    let mut config = match CONFIG.write() {
+        Ok(config) => config,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    change(&mut config);
+    *config = config.clone().sanitized();
+    let snapshot = config.clone();
+    drop(config);
+    if let Err(error) = save(&snapshot) {
+        log::warn!("cannot save settings: {error}");
+    }
+    snapshot
+}
+
+/// Puts every setting back to its default and saves.
+pub fn reset() -> Config {
+    update(|config| *config = Config::default())
+}
+
+/// Applies one value from the Settings window by name. The window's controls
+/// work in whole numbers; `set` converts them to the config's units (e.g.
+/// lightness percent → 0..1).
+pub fn set(name: &str, value: i32) -> Config {
+    update(|config| {
+        let float = value as f64;
+        match name {
+            "language" => config.language = crate::i18n::locale_at(value).into(),
+            "border.thickness" => config.border.thickness = float,
+            "border.radius" => config.border.radius = float,
+            "border.hue_speed" => config.border.hue_speed = float,
+            "border.lightness" => config.border.lightness = float / 100.0,
+            "border.chroma" => config.border.chroma = float / 100.0,
+            "border.frame_ms" => config.border.frame_ms = value,
+            "window.maximize_shrink" => config.window.maximize_shrink = value,
+            "window.transparency_high" => config.window.transparency_high = value,
+            "window.transparency_low" => config.window.transparency_low = value,
+            "window.overlay_opacity" => config.window.overlay_opacity = value,
+            "hud.flow_fps" => config.hud.flow_fps = value,
+            "hud.flow_speed" => config.hud.flow_speed = float / 100.0,
+            "hud.screen_margin" => config.hud.screen_margin = value,
+            "hud.scheme" => config.hud.scheme = value,
+            other => log::warn!("unknown setting {other}"),
+        }
+    })
+}
+
+/// A percentage (0..100) in the alpha units layered windows use.
+pub fn alpha_from_percent(percent: i32) -> u8 {
+    ((percent.clamp(0, 100) as f32 / 100.0) * 255.0).round() as u8
+}
+
+impl HudSettings {
+    /// How often the flow gradient redraws, in milliseconds.
+    pub fn flow_interval(&self) -> u64 {
+        (1000 / self.flow_fps.clamp(1, 120).max(1)) as u64
+    }
+}
+
+fn load() -> Config {
+    let path = path();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => match toml::from_str::<Config>(&text) {
+            Ok(config) => config.sanitized(),
+            Err(error) => {
+                log::warn!("cannot parse {}: {error}; using defaults", path.display());
+                Config::default()
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(error) => {
+            log::warn!("cannot read {}: {error}; using defaults", path.display());
+            Config::default()
+        }
+    }
+}
+
+fn save(config: &Config) -> std::io::Result<()> {
+    let path = path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let body =
+        toml::to_string_pretty(config).map_err(|error| std::io::Error::other(error.to_string()))?;
+    let text = format!(
+        "# ahahub settings — written by the Settings window.\n\
+         # Delete this file, or any line, to go back to the defaults.\n\n{body}"
+    );
+    // Write to a temporary file first so a crash cannot leave a half-written
+    // config behind.
+    let temporary = path.with_extension("toml.tmp");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, &path)
+}

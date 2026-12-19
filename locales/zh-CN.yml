@@ -1,0 +1,83 @@
+app:
+  description: "停靠在屏幕右边缘的游戏风格按钮列：置顶、最大化、调透明、悬浮和启动窗口。"
+
+button:
+  window:
+    label: "窗口"
+  transparent:
+    label: "窗口"
+    badge: "透明"
+  maximize:
+    label: "窗口"
+    badge: "最大化"
+  overlay:
+    label: "窗口"
+    badge: "悬浮"
+  focus:
+    label: "窗口"
+    badge: "聚焦"
+  top:
+    label: "窗口"
+    badge: "置顶"
+  theme:
+    label: "主题"
+  alacritty:
+    label: "Alacritty"
+  terminal:
+    label: "终端"
+  explorer:
+    label: "资源管理器"
+  settings:
+    label: "设置"
+  keycast:
+    label: "按键显示"
+  hide:
+    label: "隐藏"
+  exit:
+    label: "退出"
+
+settings:
+  title: "设置 — AhaHub"
+  heading: "设置"
+  reset: "恢复默认"
+  close: "关闭"
+  section:
+    top: "窗口 · 置顶"
+    maximize: "窗口 · 最大化"
+    transparent: "窗口 · 透明"
+    overlay: "窗口 · 悬浮"
+    hub: "Hub"
+    language: "语言"
+    about: "关于"
+  top:
+    thickness: "厚度（逻辑像素）"
+    radius: "圆角半径（逻辑像素）"
+    hue-speed: "色轮转速（度/秒）"
+    lightness: "亮度（百分比）"
+    chroma: "彩度（× 0.01）"
+    frame-ms: "重绘间隔（毫秒）"
+  maximize:
+    shrink: "收缩为（百分比）"
+  transparent:
+    high: "第一档不透明度（百分比）"
+    low: "第二档不透明度（百分比）"
+  overlay:
+    opacity: "悬浮不透明度（百分比）"
+  hub:
+    theme: "主题"
+    flow: "流动"
+    layout: "布局"
+  theme:
+    scheme: "渐变方案（0–4）"
+    flow-fps: "流动帧率"
+    flow-speed: "流动速度（百分比）"
+  hud:
+    margin: "距右边缘距离（像素）"
+  language:
+    hint: "立即生效：HUD 按钮文字和本窗口会切换到所选语言。"
+  about:
+    version: "版本"
+    license: "许可证"
+    author: "作者"
+    repository: "仓库"
+    built-with: "界面库"

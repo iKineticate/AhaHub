@@ -1,0 +1,83 @@
+app:
+  description: "A game-style button column docked to the right screen edge: pin, maximise, fade, overlay and launch windows."
+
+button:
+  window:
+    label: "Window"
+  transparent:
+    label: "Window"
+    badge: "Transparent"
+  maximize:
+    label: "Window"
+    badge: "Maximize"
+  overlay:
+    label: "Window"
+    badge: "Overlay"
+  focus:
+    label: "Window"
+    badge: "Focus"
+  top:
+    label: "Window"
+    badge: "Top"
+  theme:
+    label: "Hub Theme"
+  alacritty:
+    label: "Alacritty"
+  terminal:
+    label: "Terminal"
+  explorer:
+    label: "Explorer"
+  settings:
+    label: "Settings"
+  keycast:
+    label: "Keycast"
+  hide:
+    label: "Hide"
+  exit:
+    label: "Exit"
+
+settings:
+  title: "Settings — AhaHub"
+  heading: "Settings"
+  reset: "Reset to defaults"
+  close: "Close"
+  section:
+    top: "Window · Top"
+    maximize: "Window · Maximize"
+    transparent: "Window · Transparent"
+    overlay: "Window · Overlay"
+    hub: "Hub"
+    language: "Language"
+    about: "About"
+  top:
+    thickness: "Thickness (logical px)"
+    radius: "Corner radius (logical px)"
+    hue-speed: "Hue speed (degrees / second)"
+    lightness: "Lightness (percent)"
+    chroma: "Chroma (× 0.01)"
+    frame-ms: "Redraw interval (milliseconds)"
+  maximize:
+    shrink: "Shrink to (percent)"
+  transparent:
+    high: "Step 1 opacity (percent)"
+    low: "Step 2 opacity (percent)"
+  overlay:
+    opacity: "Overlay opacity (percent)"
+  hub:
+    theme: "Theme"
+    flow: "Flow"
+    layout: "Layout"
+  theme:
+    scheme: "Gradient scheme (0–4)"
+    flow-fps: "Flow frames per second"
+    flow-speed: "Flow speed (percent)"
+  hud:
+    margin: "Distance from right edge (px)"
+  language:
+    hint: "Applies immediately: the HUD button labels and this window switch to the selected language."
+  about:
+    version: "Version"
+    license: "License"
+    author: "Author"
+    repository: "Repository"
+    built-with: "Built with"
