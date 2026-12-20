@@ -242,8 +242,15 @@ impl Renderer {
             })();
             // EndDraw reports the device-lost errors (D2DERR_RECREATE_TARGET),
             // so it must always be called after BeginDraw and its result kept.
-            let ended = target.EndDraw(None, None);
-            drawn.and(ended)
+            // If the drawing closure already failed with something else, a
+            // device-lost error from EndDraw must still win: otherwise the
+            // caller would keep using a dead render target.
+            match (drawn, target.EndDraw(None, None)) {
+                (Ok(()), Ok(())) => Ok(()),
+                (_, Err(ended_error)) if is_device_lost(&ended_error) => Err(ended_error),
+                (Err(drawn_error), _) => Err(drawn_error),
+                (Ok(()), Err(ended_error)) => Err(ended_error),
+            }
         }
     }
 
