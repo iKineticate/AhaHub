@@ -11,7 +11,9 @@
 // defaults. Every control reports its new value through `setting-changed`;
 // Rust applies it to the live config and saves the TOML file.
 
-import { Button, ScrollView, SpinBox } from "std-widgets.slint";
+import { Button, Palette, ScrollView, SpinBox } from "std-widgets.slint";
+// The HUD's gradient themes — the settings window's accents follow them.
+import { Theme } from "theme.slint";
 
 // One "label + number" row of a page.
 component SettingRow {
@@ -47,16 +49,34 @@ component SettingRow {
 component NavItem {
     in property <string> label;
     in property <bool> active;
+    in property <color> accent;
+    in property <brush> bar-brush;
     callback clicked();
+
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
     Rectangle {
         min-height: 36px;
         max-height: 36px;
         border-radius: 6px;
-        background: root.active ? #ffffff24 : (touch.has-hover ? #ffffff12 : transparent);
+        background: root.active
+            ? root.accent.transparentize(root.dark ? 0.72 : 0.84)
+            : (touch.has-hover
+                ? root.accent.transparentize(root.dark ? 0.9 : 0.93)
+                : transparent);
 
+        // Flowing theme-colour bar on the active entry.
+        Rectangle {
+            visible: root.active;
+            x: 0px;
+            y: 8px;
+            width: 3px;
+            height: parent.height - 16px;
+            border-radius: 1.5px;
+            background: root.bar-brush;
+        }
         HorizontalLayout {
-            padding-left: 12px;
+            padding-left: 14px;
             padding-right: 12px;
 
             Text {
@@ -65,7 +85,7 @@ component NavItem {
                 horizontal-stretch: 1;
                 min-width: 160px;
                 font-weight: root.active ? 600 : 400;
-                color: root.active ? #ffffff : #ffffffcc;
+                color: Palette.foreground;
             }
         }
         touch := TouchArea {
@@ -80,13 +100,20 @@ component NavItem {
 component ChoiceItem {
     in property <string> label;
     in property <bool> active;
+    in property <color> accent;
     callback clicked();
+
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
     Rectangle {
         min-height: 36px;
         max-height: 36px;
         border-radius: 6px;
-        background: root.active ? #ffffff1c : (touch.has-hover ? #ffffff10 : transparent);
+        background: root.active
+            ? root.accent.transparentize(root.dark ? 0.84 : 0.9)
+            : (touch.has-hover
+                ? root.accent.transparentize(root.dark ? 0.92 : 0.95)
+                : transparent);
 
         Rectangle {
             x: 13px;
@@ -95,8 +122,8 @@ component ChoiceItem {
             height: 14px;
             border-radius: 7px;
             border-width: 2px;
-            border-color: root.active ? #ffffff : #ffffff88;
-            background: root.active ? #ffffff : transparent;
+            border-color: root.active ? root.accent : root.accent.transparentize(0.55);
+            background: root.active ? root.accent : transparent;
         }
         Text {
             x: 39px;
@@ -104,6 +131,7 @@ component ChoiceItem {
             height: parent.height;
             text: root.label;
             vertical-alignment: center;
+            color: Palette.foreground;
         }
         touch := TouchArea {
             clicked => { root.clicked(); }
@@ -117,6 +145,7 @@ component InfoRow {
     in property <string> label;
     in property <string> value;
     in property <bool> link;
+    in property <color> accent;
     callback clicked();
 
     Rectangle {
@@ -130,16 +159,20 @@ component InfoRow {
                 text: root.label;
                 min-width: 110px;
                 vertical-alignment: center;
-                color: #ffffff99;
+                font-size: 13px;
+                color: Palette.foreground;
             }
             Text {
                 text: root.value;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                color: root.link ? #8ab4ff : #ffffff;
+                color: root.link
+                    ? (touch.has-hover ? root.accent.brighter(0.35) : root.accent)
+                    : Palette.foreground;
             }
         }
-        if root.link : TouchArea {
+        touch := TouchArea {
+            enabled: root.link;
             mouse-cursor: pointer;
             clicked => { root.clicked(); }
         }
@@ -153,6 +186,32 @@ export component SettingsWindow inherits Window {
     width: 780px;
     height: 560px;
     default-font-size: 14px;
+
+    // ---- theme (the HUD's flowing gradient) ----
+    // `theme-scheme` is the value control further down; the flow clock is
+    // kept in sync from Rust. Surfaces and text come from the Fluent palette
+    // (so the window follows the system's light/dark mode); accents are
+    // sampled from the same gradient the HUD's buttons use, darkened in light
+    // mode so they stay readable on a light background.
+    in property <float> flow-time: 0.0;
+    property <bool> dark-mode: Palette.color-scheme == ColorScheme.dark;
+    property <color> accent: Theme.paper-color(0.5, 0.25, root.flow-time, root.theme-scheme)
+        .mix(#000000, root.dark-mode ? 1.0 : 0.5);
+    property <brush> accent-brush: @linear-gradient(
+        135deg,
+        Theme.paper-color(0.0, 0.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 0%,
+        Theme.paper-color(0.5, 0.5, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 50%,
+        Theme.paper-color(1.0, 1.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 100%
+    );
+    // Gradient bars (the line under the header, the active navigation marker,
+    // the About divider) need much less darkening in light mode than text does,
+    // or their colours read as a plain dark line instead of the theme gradient.
+    property <brush> bar-brush: @linear-gradient(
+        135deg,
+        Theme.paper-color(0.0, 0.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 0%,
+        Theme.paper-color(0.5, 0.5, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 50%,
+        Theme.paper-color(1.0, 1.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 100%
+    );
 
     // ---- translated text (filled from Rust) ----
     in property <string> window-title: "Settings — ahahub";
@@ -247,6 +306,7 @@ export component SettingsWindow inherits Window {
                 font-weight: 700;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
+                color: root.accent-brush;
             }
             Button {
                 text: root.reset-text;
@@ -256,6 +316,14 @@ export component SettingsWindow inherits Window {
                 text: root.close-text;
                 clicked => { root.close-requested(); }
             }
+        }
+
+        // Flowing accent line under the header.
+        Rectangle {
+            min-height: 2px;
+            max-height: 2px;
+            border-radius: 1px;
+            background: root.bar-brush;
         }
 
         HorizontalLayout {
@@ -270,6 +338,8 @@ export component SettingsWindow inherits Window {
                 for index in [0, 1, 2, 3, 4, 5, 6] : NavItem {
                     label: root.section-titles[index];
                     active: root.active-section == index;
+                    accent: root.accent;
+                    bar-brush: root.bar-brush;
                     clicked => { root.active-section = index; }
                 }
             }
@@ -277,10 +347,10 @@ export component SettingsWindow inherits Window {
             // Page area.
             Rectangle {
                 horizontal-stretch: 1;
-                background: #ffffff0c;
+                background: Palette.alternate-background;
                 border-radius: 8px;
                 border-width: 1px;
-                border-color: #ffffff1f;
+                border-color: root.accent.transparentize(root.dark-mode ? 0.72 : 0.5);
                 clip: true;
 
                 ScrollView {
@@ -423,7 +493,7 @@ export component SettingsWindow inherits Window {
                                 text: root.hub-subsections[0];
                                 font-size: 13px;
                                 font-weight: 600;
-                                color: #ffffffa0;
+                                color: root.accent;
                             }
                             SettingRow {
                                 label: root.theme-labels[0];
@@ -439,13 +509,13 @@ export component SettingsWindow inherits Window {
                             Rectangle {
                                 min-height: 1px;
                                 max-height: 1px;
-                                background: #ffffff1a;
+                                background: root.bar-brush;
                             }
                             Text {
                                 text: root.hub-subsections[1];
                                 font-size: 13px;
                                 font-weight: 600;
-                                color: #ffffffa0;
+                                color: root.accent;
                             }
                             SettingRow {
                                 label: root.theme-labels[1];
@@ -471,13 +541,13 @@ export component SettingsWindow inherits Window {
                             Rectangle {
                                 min-height: 1px;
                                 max-height: 1px;
-                                background: #ffffff1a;
+                                background: root.bar-brush;
                             }
                             Text {
                                 text: root.hub-subsections[2];
                                 font-size: 13px;
                                 font-weight: 600;
-                                color: #ffffffa0;
+                                color: root.accent;
                             }
                             SettingRow {
                                 label: root.hud-labels[0];
@@ -502,11 +572,13 @@ export component SettingsWindow inherits Window {
                             ChoiceItem {
                                 label: "English";
                                 active: root.language == 0;
+                                accent: root.accent;
                                 clicked => { root.setting-changed("language", 0); }
                             }
                             ChoiceItem {
                                 label: "简体中文";
                                 active: root.language == 1;
+                                accent: root.accent;
                                 clicked => { root.setting-changed("language", 1); }
                             }
                         }
@@ -533,23 +605,26 @@ export component SettingsWindow inherits Window {
                                         text: root.app-name;
                                         font-size: 24px;
                                         font-weight: 700;
+                                        color: root.accent-brush;
                                     }
                                     Text {
                                         text: root.app-description;
                                         wrap: word-wrap;
-                                        color: #ffffffb8;
+                                        color: Palette.foreground;
                                     }
                                 }
                             }
                             Rectangle {
-                                min-height: 1px;
-                                max-height: 1px;
-                                background: #ffffff1f;
+                                min-height: 2px;
+                                max-height: 2px;
+                                border-radius: 1px;
+                                background: root.bar-brush;
                             }
                             for index in [0, 1, 2, 3, 4] : InfoRow {
                                 label: root.about-labels[index];
                                 value: root.about-values[index];
                                 link: index >= 3;
+                                accent: root.accent;
                                 clicked => { root.open-link(index); }
                             }
                         }

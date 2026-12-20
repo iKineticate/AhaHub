@@ -112,6 +112,10 @@ fn main() -> Result<()> {
         }
     });
 
+    // The settings window, while open. Held here so it stays alive after the
+    // click handler returns; the flow timer also drives its theme accent.
+    let settings_window: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
+
     // Drive the flowing-gradient clock. The settings window can change both
     // the frame rate and the flow's speed; the timer picks both up live, and
     // restarts itself with a new period when the frame rate changes.
@@ -122,11 +126,9 @@ fn main() -> Result<()> {
         ui.as_weak(),
         Instant::now(),
         flow_interval_ms.clone(),
+        settings_window.clone(),
     );
 
-    // The settings window, while open. Held here so it stays alive after the
-    // click handler returns.
-    let settings_window: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
     ui.on_button_clicked({
         let weak = ui.as_weak();
         let settings_window = settings_window.clone();
@@ -150,6 +152,10 @@ fn main() -> Result<()> {
                     let next = (theme.get_scheme() + 1) % count;
                     theme.set_scheme(next);
                     settings::config::update(|config| config.hud.scheme = next);
+                    // An open settings window previews the new scheme at once.
+                    if let Some(settings) = settings_window.borrow().as_ref() {
+                        settings.set_theme_scheme(next);
+                    }
                     log::info!("gradient scheme -> {next}");
                 }
 
@@ -394,6 +400,7 @@ fn start_flow_timer(
     weak: slint::Weak<MainWindow>,
     start: Instant,
     interval_ms: Rc<Cell<u64>>,
+    settings_window: Rc<RefCell<Option<SettingsWindow>>>,
 ) {
     let interval = Duration::from_millis(settings::config::get().hud.flow_interval());
     interval_ms.set(interval.as_millis() as u64);
@@ -406,10 +413,16 @@ fn start_flow_timer(
                 weak.clone(),
                 start,
                 interval_ms.clone(),
+                settings_window.clone(),
             );
         }
+        let flow_time = start.elapsed().as_secs_f32() * hud_settings.flow_speed as f32;
         if let Some(ui) = weak.upgrade() {
-            ui.set_flow_time(start.elapsed().as_secs_f32() * hud_settings.flow_speed as f32);
+            ui.set_flow_time(flow_time);
+        }
+        // Keep the settings window's theme accent flowing too, while it is open.
+        if let Some(settings) = settings_window.borrow().as_ref() {
+            settings.set_flow_time(flow_time);
         }
     });
 }
