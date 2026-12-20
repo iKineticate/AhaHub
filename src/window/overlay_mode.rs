@@ -1,11 +1,12 @@
 //! Overlay mode: one window at most, click-through, translucent, topmost.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
-use super::{click_through, topmost, transparent};
+use super::{click_through, layered, topmost, transparent};
 
 /// The opacity an overlay window gets, from the settings.
 fn overlay_alpha() -> u8 {
@@ -22,6 +23,15 @@ pub enum OverlayOutcome {
     Left,
 }
 
+/// The extended-style bits overlay mode touches, as they were before it was
+/// entered: leaving restores exactly these, so a window that already had (or
+/// lacked) either bit ends up unchanged.
+#[derive(Clone, Copy)]
+struct StyleSnapshot {
+    layered: bool,
+    transparent: bool,
+}
+
 /// The overlay window and what entering overlay mode changed on it, so leaving
 /// can put it back the way it was.
 struct Overlay {
@@ -29,14 +39,12 @@ struct Overlay {
     /// The process that owns the window. A handle value can be reused by a new
     /// window once this one is destroyed, so restoring checks it again.
     process_id: Option<u32>,
+    style: StyleSnapshot,
     previous_alpha: u8,
     /// The opacity overlay mode applied, so leaving knows what to undo even if
     /// the setting changed while the window was in overlay mode. `None` when
     /// the window uses per-pixel layered rendering: its opacity was left alone.
     applied_alpha: Option<u8>,
-    /// Whether *we* added `WS_EX_TRANSPARENT`. A window another tool made
-    /// click-through keeps that style after leaving overlay mode.
-    transparent_added: bool,
     /// Whether *we* made the window topmost. A window that was already topmost
     /// (e.g. pinned with the Top row) keeps that state and its border.
     topmost_added: bool,
@@ -44,6 +52,11 @@ struct Overlay {
 
 /// The one window in overlay mode, if any.
 static ACTIVE: Mutex<Option<Overlay>> = Mutex::new(None);
+
+/// The window in overlay mode, mirrored without the state lock. The layered
+/// bookkeeping asks "is overlay mode active on this window?" while the state
+/// lock is held (entering/restoring), so it compares this atomic instead.
+static ACTIVE_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 /// Puts `window` into overlay mode. There is at most one overlay window: a
 /// second window cannot become click-through while another still is.
@@ -69,19 +82,27 @@ pub fn enter(window: HWND) -> Result<(), String> {
         );
         None
     };
-    let transparent_added = !click_through::has_transparent(window);
+    let style = StyleSnapshot {
+        layered: layered::has(window),
+        transparent: click_through::has_transparent(window),
+    };
     let overlay = Overlay {
         window: window.0 as isize,
         process_id: super::process_id(window),
+        style,
         previous_alpha,
         applied_alpha,
-        transparent_added,
         topmost_added,
     };
+    // Mark the window as the overlay one before applying the styles: the
+    // layered bookkeeping must see the overlay as active (it must not release
+    // a layered style that the click-through that follows still needs).
+    ACTIVE_WINDOW.store(window.0 as isize, Ordering::SeqCst);
     if let Err(error) = apply(window, topmost_added, applied_alpha) {
         // Undo the part that did apply. A half-entered window must not stay
         // click-through untracked, or the next press would create a second
         // click-through window.
+        ACTIVE_WINDOW.store(0, Ordering::SeqCst);
         restore(&overlay);
         return Err(error);
     }
@@ -95,6 +116,7 @@ pub fn leave() -> bool {
     let previous = ACTIVE.lock().ok().and_then(|mut active| active.take());
     match previous {
         Some(overlay) => {
+            ACTIVE_WINDOW.store(0, Ordering::SeqCst);
             restore(&overlay);
             true
         }
@@ -104,14 +126,7 @@ pub fn leave() -> bool {
 
 /// Whether `window` is the window currently in overlay mode.
 pub fn is_active(window: HWND) -> bool {
-    ACTIVE
-        .lock()
-        .map(|active| {
-            active
-                .as_ref()
-                .is_some_and(|overlay| overlay.window == window.0 as isize)
-        })
-        .unwrap_or(false)
+    ACTIVE_WINDOW.load(Ordering::SeqCst) == window.0 as isize
 }
 
 fn apply(window: HWND, make_topmost: bool, alpha: Option<u8>) -> Result<(), String> {
@@ -136,8 +151,12 @@ fn restore(overlay: &Overlay) {
     {
         return;
     }
-    if overlay.transparent_added {
-        click_through::remove(window);
+    // Restore the two extended-style bits to exactly what they were before.
+    // In particular the layered bit is released even when a pre-existing
+    // WS_EX_TRANSPARENT is still set: that flag was never ours, so it must not
+    // keep the layered style we added alive.
+    if !overlay.style.transparent {
+        click_through::set_transparent(window, false);
     }
     // Only undo the opacity overlay mode set. A Transparent press while in
     // overlay mode changed it on purpose and keeps its own value.
@@ -145,6 +164,9 @@ fn restore(overlay: &Overlay) {
         if transparent::alpha_of(window) == applied_alpha {
             let _ = transparent::set_alpha(window, overlay.previous_alpha);
         }
+    }
+    if !overlay.style.layered {
+        layered::release_if_unused(window);
     }
     if overlay.topmost_added {
         let _ = topmost::remove_topmost(window);

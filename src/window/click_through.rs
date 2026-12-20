@@ -28,39 +28,36 @@ pub fn has_transparent(window: HWND) -> bool {
 /// lacks it; the alpha is left at 255 (opaque) unless the caller changes it
 /// afterwards.
 pub fn add(window: HWND) -> Result<(), String> {
-    unsafe {
-        let added_layered = layered::add_if_missing(window);
-        SetWindowLongPtrW(
-            window,
-            GWL_EXSTYLE,
-            (ex_style(window) | WS_EX_TRANSPARENT.0) as isize,
-        );
-        if added_layered {
-            // A layered window needs its alpha set; 255 keeps it opaque.
+    let added_layered = layered::add_if_missing(window);
+    if added_layered {
+        // A layered window needs its alpha set; 255 keeps it opaque.
+        unsafe {
             SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)
                 .map_err(|error| format!("SetLayeredWindowAttributes failed: {error}"))?;
         }
-        refresh_frame(window);
-        if is_click_through(window) {
-            Ok(())
-        } else {
-            Err("the window did not accept the click-through style".into())
-        }
+    }
+    set_transparent(window, true);
+    if is_click_through(window) {
+        Ok(())
+    } else {
+        Err("the window did not accept the click-through style".into())
     }
 }
 
-/// Makes `window` receive the mouse again. `WS_EX_LAYERED` is released when it
-/// was only needed for the click-through.
-pub fn remove(window: HWND) {
+/// Sets or clears `WS_EX_TRANSPARENT` (and refreshes the frame) without
+/// touching `WS_EX_LAYERED`: used by overlay mode to restore the exact bit its
+/// snapshot recorded.
+pub fn set_transparent(window: HWND, transparent: bool) {
+    let style = ex_style(window);
+    let style = if transparent {
+        style | WS_EX_TRANSPARENT.0
+    } else {
+        style & !WS_EX_TRANSPARENT.0
+    };
     unsafe {
-        SetWindowLongPtrW(
-            window,
-            GWL_EXSTYLE,
-            (ex_style(window) & !WS_EX_TRANSPARENT.0) as isize,
-        );
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style as isize);
     }
     refresh_frame(window);
-    layered::release_if_unused(window);
 }
 
 fn ex_style(window: HWND) -> u32 {

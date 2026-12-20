@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongPtrW, IsWindow,
     LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED,
 };
 
 /// Windows the HUD added `WS_EX_LAYERED` to (they did not have it before),
@@ -53,15 +53,18 @@ pub fn has(window: HWND) -> bool {
 }
 
 /// Removes `WS_EX_LAYERED` again when the HUD added it and nothing needs it
-/// any more: the window must not be click-through (`WS_EX_TRANSPARENT`), and it
-/// must not be translucent either (alpha below 255). The caller resets the
-/// attribute it changed before calling this.
+/// any more: the window must not be in HUD overlay mode, and it must not be
+/// translucent either (alpha below 255). The caller resets the attribute it
+/// changed before calling this.
+///
+/// The click-through flag itself is deliberately not checked: a window can
+/// have had `WS_EX_TRANSPARENT` before the HUD ever touched it, so its presence
+/// does not mean the HUD still needs the layered style.
 pub fn release_if_unused(window: HWND) {
+    if super::overlay_mode::is_active(window) {
+        return;
+    }
     unsafe {
-        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
-        if style & WS_EX_TRANSPARENT.0 != 0 {
-            return;
-        }
         let mut color_key = COLORREF(0);
         let mut alpha = 255u8;
         let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
