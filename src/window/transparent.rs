@@ -11,6 +11,32 @@ use super::layered;
 /// Fully opaque, in the alpha units layered windows use.
 const OPAQUE: u8 = 255;
 
+/// Whether `SetLayeredWindowAttributes` is safe for the window as it is.
+///
+/// A window that already has `WS_EX_LAYERED` but fails
+/// `GetLayeredWindowAttributes` was set up with `UpdateLayeredWindow`
+/// (per-pixel alpha). Calling `SetLayeredWindowAttributes` on it would make
+/// its own `UpdateLayeredWindow` calls fail until the style is cleared and set
+/// again — so such windows keep their opacity untouched.
+pub(super) fn can_set_alpha(window: HWND) -> bool {
+    if !layered::has(window) {
+        // This module adds WS_EX_LAYERED itself and owns it.
+        return true;
+    }
+    let mut color_key = COLORREF(0);
+    let mut alpha = OPAQUE;
+    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+    unsafe {
+        GetLayeredWindowAttributes(
+            window,
+            Some(&mut color_key),
+            Some(&mut alpha),
+            Some(&mut flags),
+        )
+        .is_ok()
+    }
+}
+
 /// Advances `window`'s opacity one step: 100% → the configured first step →
 /// the configured second step → 100%, and returns the new alpha.
 ///
@@ -18,6 +44,11 @@ const OPAQUE: u8 = 255;
 /// so a window another tool made translucent — or one an earlier click faded —
 /// continues the cycle instead of restarting it.
 pub fn cycle(window: HWND) -> Result<u8, String> {
+    if !can_set_alpha(window) {
+        return Err(
+            "the window uses per-pixel layered rendering; its opacity is left unchanged".into(),
+        );
+    }
     let current = alpha_of(window);
     let next = next_opacity(current);
     set_alpha(window, next)?;
@@ -63,6 +94,11 @@ pub(super) fn alpha_of(window: HWND) -> u8 {
 }
 
 pub(super) fn set_alpha(window: HWND, alpha: u8) -> Result<(), String> {
+    if !can_set_alpha(window) {
+        return Err(
+            "the window uses per-pixel layered rendering; its opacity is left unchanged".into(),
+        );
+    }
     if alpha == OPAQUE {
         if !layered::has(window) {
             return Ok(());
