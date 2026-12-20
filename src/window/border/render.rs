@@ -63,25 +63,41 @@ impl Renderer {
             let target = factory.CreateDCRenderTarget(&properties)?;
             let screen_dc = GetDC(None);
             let memory_dc = CreateCompatibleDC(Some(screen_dc));
-            let bitmap = create_dib(memory_dc, width, height)?;
-            let previous_bitmap = SelectObject(memory_dc, bitmap.into());
-            let rect = RECT {
-                left: 0,
-                top: 0,
-                right: width as i32,
-                bottom: height as i32,
-            };
-            target.BindDC(memory_dc, &rect)?;
-            Ok(Self {
-                target,
-                factory: factory.clone(),
-                memory_dc,
-                bitmap,
-                previous_bitmap,
-                screen_dc,
-                width,
-                height,
-            })
+            // Anything created below must be released again if a later step
+            // fails; the renderer's Drop only runs once it is constructed.
+            let setup = (|| -> windows::core::Result<(HBITMAP, HGDIOBJ)> {
+                let bitmap = create_dib(memory_dc, width, height)?;
+                let previous_bitmap = SelectObject(memory_dc, bitmap.into());
+                let rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: width as i32,
+                    bottom: height as i32,
+                };
+                if let Err(error) = target.BindDC(memory_dc, &rect) {
+                    SelectObject(memory_dc, previous_bitmap);
+                    let _ = DeleteObject(bitmap.into());
+                    return Err(error);
+                }
+                Ok((bitmap, previous_bitmap))
+            })();
+            match setup {
+                Ok((bitmap, previous_bitmap)) => Ok(Self {
+                    target,
+                    factory: factory.clone(),
+                    memory_dc,
+                    bitmap,
+                    previous_bitmap,
+                    screen_dc,
+                    width,
+                    height,
+                }),
+                Err(error) => {
+                    let _ = DeleteDC(memory_dc);
+                    ReleaseDC(None, screen_dc);
+                    Err(error)
+                }
+            }
         }
     }
 
