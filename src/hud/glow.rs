@@ -94,3 +94,29 @@ fn rounded_rect_distance(
     let outside = (dx.max(0.0) * dx.max(0.0) + dy.max(0.0) * dy.max(0.0)).sqrt();
     outside + dx.max(dy).min(0.0) - corner_radius
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mask_is_generated_at_the_window_scale() {
+        let at_one = make_glow_mask(100.0, 1.0);
+        assert_eq!(at_one.size().width, 164); // 100 + 2 * 32
+        assert_eq!(at_one.size().height, 104); // 40 + 2 * 32
+
+        let at_150 = make_glow_mask(100.0, 1.5);
+        assert_eq!(at_150.size().width, 246); // (100 + 64) * 1.5
+        assert_eq!(at_150.size().height, 156); // (40 + 64) * 1.5
+    }
+
+    #[test]
+    fn scale_is_clamped() {
+        let below = make_glow_mask(100.0, 0.5);
+        assert_eq!(below.size().width, 164);
+
+        let above = make_glow_mask(100.0, 10.0);
+        assert_eq!(above.size().width, 656); // (100 + 64) * 4
+        assert_eq!(above.size().height, 416); // (40 + 64) * 4
+    }
+}

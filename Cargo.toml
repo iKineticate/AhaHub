@@ -15,7 +15,7 @@ slint = { version = "1.19.1", features = ["raw-window-handle-06"] }
 rust-i18n = "4.2.4"
 raw-window-handle = "0.6.2"
 strum = { version = "0.28", features = ["derive"] }
-toml = "1.2.3+spec-1.1.0"
+toml = "1.2.3"
 windows-numerics = "0.101.0"
 
 [dependencies.windows]

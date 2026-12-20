@@ -203,3 +203,16 @@ pub fn sorted_buttons() -> Vec<ButtonDef> {
     });
     defs
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_button_round_trips_through_its_code() {
+        for id in ButtonId::all() {
+            assert_eq!(ButtonId::from_code(id.code()), Some(id));
+        }
+        assert_eq!(ButtonId::from_code("nope"), None);
+    }
+}

@@ -424,3 +424,29 @@ fn start_flow_timer(
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buttons_are_ordered_by_measured_width() {
+        let defs: Vec<hud::ButtonDef> = hud::ButtonId::all()
+            .map(|id| hud::ButtonDef { id })
+            .collect();
+        let mut widths = HashMap::new();
+        widths.insert(hud::ButtonId::Terminal.code().to_string(), 80.0);
+        widths.insert(hud::ButtonId::Exit.code().to_string(), 150.0);
+
+        let ordered = ordered_by_width(&defs, &widths);
+        assert_eq!(ordered.len(), defs.len());
+        assert_eq!(ordered[0].id, hud::ButtonId::Exit);
+        assert_eq!(ordered[1].id, hud::ButtonId::Terminal);
+        // Unmeasured buttons (width 0) sort after the measured ones.
+        assert!(
+            ordered[2..]
+                .iter()
+                .all(|button| !widths.contains_key(button.id.code()))
+        );
+    }
+}

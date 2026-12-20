@@ -282,3 +282,95 @@ fn save(config: &Config) -> std::io::Result<()> {
     std::fs::write(&temporary, text)?;
     std::fs::rename(&temporary, &path)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_falls_back_to_defaults_for_non_finite_values() {
+        let defaults = Config::default();
+        let mut config = Config::default();
+        config.border.thickness = f64::NAN;
+        config.border.radius = f64::INFINITY;
+        config.border.hue_speed = f64::NEG_INFINITY;
+        config.border.lightness = f64::NAN;
+        config.border.chroma = f64::INFINITY;
+        config.hud.flow_speed = f64::NAN;
+
+        let sanitized = config.sanitized();
+        assert_eq!(sanitized.border.thickness, defaults.border.thickness);
+        assert_eq!(sanitized.border.radius, defaults.border.radius);
+        assert_eq!(sanitized.border.hue_speed, defaults.border.hue_speed);
+        assert_eq!(sanitized.border.lightness, defaults.border.lightness);
+        assert_eq!(sanitized.border.chroma, defaults.border.chroma);
+        assert_eq!(sanitized.hud.flow_speed, defaults.hud.flow_speed);
+    }
+
+    #[test]
+    fn sanitize_clamps_out_of_range_values() {
+        let mut config = Config::default();
+        config.border.thickness = 99.0;
+        config.border.radius = -5.0;
+        config.border.hue_speed = 9999.0;
+        config.border.lightness = 0.1;
+        config.border.chroma = 2.0;
+        config.border.frame_ms = 0;
+        config.window.maximize_shrink = 500;
+        config.window.transparency_high = 1000;
+        config.window.transparency_low = 1000;
+        config.window.overlay_opacity = 0;
+        config.hud.flow_fps = 1000;
+        config.hud.flow_speed = 50.0;
+        config.hud.screen_margin = 99999;
+        config.hud.scheme = 42;
+
+        let sanitized = config.sanitized();
+        assert_eq!(sanitized.border.thickness, 12.0);
+        assert_eq!(sanitized.border.radius, 0.0);
+        assert_eq!(sanitized.border.hue_speed, 360.0);
+        assert_eq!(sanitized.border.lightness, 0.5);
+        assert_eq!(sanitized.border.chroma, 0.3);
+        assert_eq!(sanitized.border.frame_ms, 8);
+        assert_eq!(sanitized.window.maximize_shrink, 100);
+        assert_eq!(sanitized.window.transparency_high, 99);
+        assert_eq!(sanitized.window.transparency_low, 98);
+        assert_eq!(sanitized.window.overlay_opacity, 1);
+        assert_eq!(sanitized.hud.flow_fps, 120);
+        assert_eq!(sanitized.hud.flow_speed, 5.0);
+        assert_eq!(sanitized.hud.screen_margin, 400);
+        assert_eq!(sanitized.hud.scheme, 4);
+    }
+
+    #[test]
+    fn sanitize_keeps_the_two_transparency_steps_ordered() {
+        let mut config = Config::default();
+        config.window.transparency_high = 10;
+        config.window.transparency_low = 90;
+
+        let sanitized = config.sanitized();
+        assert_eq!(sanitized.window.transparency_high, 10);
+        assert_eq!(sanitized.window.transparency_low, 9);
+    }
+
+    #[test]
+    fn sanitize_falls_back_to_english_for_unknown_languages() {
+        let mut config = Config::default();
+        config.language = "xx".into();
+        assert_eq!(config.sanitized().language, "en");
+
+        let mut config = Config::default();
+        config.language = "zh-CN".into();
+        assert_eq!(config.sanitized().language, "zh-CN");
+    }
+
+    #[test]
+    fn alpha_converts_percent_with_clamping() {
+        assert_eq!(alpha_from_percent(0), 0);
+        assert_eq!(alpha_from_percent(50), 128);
+        assert_eq!(alpha_from_percent(80), 204);
+        assert_eq!(alpha_from_percent(100), 255);
+        assert_eq!(alpha_from_percent(200), 255);
+        assert_eq!(alpha_from_percent(-10), 0);
+    }
+}

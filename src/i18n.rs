@@ -43,3 +43,33 @@ pub fn locale_at(index: i32) -> &'static str {
 pub fn is_supported(locale: &str) -> bool {
     LANGUAGES.iter().any(|(id, _)| *id == locale)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_table_round_trips() {
+        for (index, (id, _)) in LANGUAGES.iter().enumerate() {
+            assert_eq!(language_index(id), index as i32);
+            assert_eq!(locale_at(index as i32), *id);
+            assert!(is_supported(id));
+        }
+    }
+
+    #[test]
+    fn unknown_languages_fall_back_to_english() {
+        assert!(!is_supported("xx"));
+        assert_eq!(language_index("xx"), 0);
+        assert_eq!(locale_at(99), DEFAULT_LANGUAGE);
+        assert_eq!(locale_at(-1), DEFAULT_LANGUAGE);
+    }
+
+    #[test]
+    fn set_language_resolves_unknown_to_the_default() {
+        assert_eq!(set_language("xx"), DEFAULT_LANGUAGE);
+        assert_eq!(set_language("zh-CN"), "zh-CN");
+        // Leave the process in the default locale for other tests.
+        set_language(DEFAULT_LANGUAGE);
+    }
+}
