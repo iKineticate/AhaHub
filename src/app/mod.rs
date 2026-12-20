@@ -22,9 +22,12 @@ pub fn claim_single_instance() -> Result<SingleInstance> {
     }
 
     // Windows "super always-on-top": with a UIAccess token the HUD can stay
-    // above full-screen and other topmost windows.
-    let _uiaccess_token =
-        prepare_uiaccess_token().inspect(|_| log::info!("successful acquisition of Uiaccess"));
+    // above full-screen and other topmost windows. It is optional: when the
+    // acquisition fails the thread identity has already been restored and the
+    // HUD simply runs without it.
+    if let Err(error) = prepare_uiaccess_token() {
+        log::warn!("UIAccess unavailable, running without it: {error:#}");
+    }
 
     if needs_relaunch {
         Ok(SingleInstance::new()?)
