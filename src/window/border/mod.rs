@@ -212,6 +212,9 @@ fn border_thread() {
 
     loop {
         pump_messages();
+        // One settings snapshot per loop iteration (a tick, a move event or a
+        // message); everything below works from this copy.
+        let border_settings = crate::settings::config::get().border;
 
         // A tracked window moved: follow it now. A move needs no redraw, only
         // a size change does, so this stays cheap even during a drag.
@@ -220,7 +223,6 @@ fn border_thread() {
                 .lock()
                 .map(|targets| targets.clone())
                 .unwrap_or_default();
-            let border_settings = crate::settings::config::get().border;
             let corners = colors::corners(
                 start.elapsed().as_secs_f32(),
                 border_settings.lightness as f32,
@@ -233,7 +235,7 @@ fn border_thread() {
                 if !tracked.iter().any(|tracked| tracked.address == *address) {
                     continue;
                 }
-                if border.position_bands() {
+                if border.position_bands(&border_settings) {
                     border.draw_bands(corners);
                 }
             }
@@ -241,9 +243,7 @@ fn border_thread() {
 
         // The redraw interval comes from the settings; a changed value takes
         // effect on the next tick without restarting the thread.
-        let tick = Duration::from_millis(
-            crate::settings::config::get().border.frame_ms.clamp(8, 200) as u64,
-        );
+        let tick = Duration::from_millis(border_settings.frame_ms.clamp(8, 200) as u64);
         let now = Instant::now();
         if now >= next_tick {
             next_tick = now + tick;
@@ -296,7 +296,6 @@ fn border_thread() {
                 tracked.retain(|tracked| tracked.is_current());
             }
 
-            let border_settings = crate::settings::config::get().border;
             let corners = colors::corners(
                 start.elapsed().as_secs_f32(),
                 border_settings.lightness as f32,
@@ -304,7 +303,7 @@ fn border_thread() {
                 border_settings.hue_speed as f32,
             );
             for border in borders.values_mut() {
-                border.position_bands();
+                border.position_bands(&border_settings);
                 border.draw_bands(corners);
             }
         }
@@ -417,8 +416,8 @@ impl Border {
 
     /// Moves the bands onto the target's current frame. Returns `true` when the
     /// ring's size changed, meaning the bitmaps must be redrawn.
-    fn position_bands(&mut self) -> bool {
-        let Some(geometry) = ring_geometry(self.target) else {
+    fn position_bands(&mut self, border: &crate::settings::config::BorderSettings) -> bool {
+        let Some(geometry) = ring_geometry(self.target, border) else {
             self.hide_bands();
             return false;
         };
@@ -620,7 +619,10 @@ struct Geometry {
 /// The border rectangle: the target's visible frame, expanded by the DPI-scaled
 /// thickness and clipped to the virtual screen (so a maximised window still
 /// shows its border along the screen edge).
-fn ring_geometry(target: HWND) -> Option<Geometry> {
+fn ring_geometry(
+    target: HWND,
+    border: &crate::settings::config::BorderSettings,
+) -> Option<Geometry> {
     unsafe {
         if !IsWindow(Some(target)).as_bool()
             || !IsWindowVisible(target).as_bool()
@@ -637,9 +639,8 @@ fn ring_geometry(target: HWND) -> Option<Geometry> {
     }
 
     let dpi = unsafe { GetDpiForWindow(target) } as f32 / 96.0;
-    let border_settings = crate::settings::config::get().border;
-    let thickness = (border_settings.thickness * dpi as f64).round() as i32;
-    let radius = (border_settings.radius * dpi as f64).round() as i32;
+    let thickness = (border.thickness * dpi as f64).round() as i32;
+    let radius = (border.radius * dpi as f64).round() as i32;
     let margin = (BAND_MARGIN * dpi).round() as i32;
 
     let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
