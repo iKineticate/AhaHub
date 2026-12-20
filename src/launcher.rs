@@ -25,17 +25,41 @@ pub fn launch_alacritty() -> Result<(), String> {
 /// Opens a terminal running PowerShell.
 ///
 /// Windows Terminal is preferred when present because it is the modern host;
-/// the classic console host is the fallback.
+/// the classic console host is the fallback. `wt.exe` starts successfully even
+/// when the shell it was asked to run does not exist, so the shell is chosen
+/// by checking it is actually installed instead of relying on `wt.exe`'s exit.
 pub fn launch_powershell() -> Result<(), String> {
-    if spawn("wt.exe", &["pwsh.exe"]).is_ok() {
+    let shell = if program_exists("pwsh.exe") {
+        "pwsh.exe"
+    } else if program_exists("powershell.exe") {
+        "powershell.exe"
+    } else {
+        return Err("neither pwsh.exe nor powershell.exe was found".into());
+    };
+
+    if spawn("wt.exe", &[shell]).is_ok() {
         return Ok(());
     }
 
-    if spawn("wt.exe", &["powershell.exe"]).is_ok() {
-        return Ok(());
-    }
+    spawn(shell, &[]).map_err(|e| format!("powershell: {e}"))
+}
 
-    spawn("powershell.exe", &[]).map_err(|e| format!("powershell: {e}"))
+/// Whether `program` can be found on `PATH` (also trying the `.exe` suffix).
+fn program_exists(program: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    let candidates: Vec<String> = if program
+        .rsplit('.')
+        .next()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+    {
+        vec![program.to_string()]
+    } else {
+        vec![program.to_string(), format!("{program}.exe")]
+    };
+    std::env::split_paths(&path)
+        .any(|directory| candidates.iter().any(|name| directory.join(name).exists()))
 }
 
 /// Opens File Explorer at its default view.
