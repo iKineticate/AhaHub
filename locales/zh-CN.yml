@@ -72,7 +72,7 @@ settings:
     flow-fps: "流动帧率"
     flow-speed: "流动速度（百分比）"
   hud:
-    margin: "距右边缘距离（像素）"
+    margin: "距右边缘距离（逻辑像素）"
   language:
     hint: "立即生效：HUD 按钮文字和本窗口会切换到所选语言。"
   about:

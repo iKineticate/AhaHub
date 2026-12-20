@@ -58,6 +58,10 @@ fn main() -> Result<()> {
     let measured_by_code: Rc<RefCell<HashMap<String, f32>>> = Rc::new(RefCell::new(HashMap::new()));
     let width_sort_done = Rc::new(Cell::new(false));
     let defs_rc = Rc::new(defs);
+    // Clones kept for the scale-change watchdog (the click handler below moves
+    // the originals into its closure).
+    let defs_for_scale = defs_rc.clone();
+    let measured_for_scale = measured_by_code.clone();
     ui.on_button_measured({
         let weak = ui.as_weak();
         let model = model.clone();
@@ -77,28 +81,15 @@ fn main() -> Result<()> {
             }
             width_sort_done.set(true);
 
-            let mut ordered: Vec<&hud::ButtonDef> = defs.iter().collect();
+            let scale = weak
+                .upgrade()
+                .map(|ui| ui.window().scale_factor())
+                .unwrap_or(1.0);
             let measured_widths = measured_by_code.borrow();
-            ordered.sort_by(|a, b| {
-                let width_a = measured_widths.get(a.id.code()).copied().unwrap_or(0.0);
-                let width_b = measured_widths.get(b.id.code()).copied().unwrap_or(0.0);
-                width_b
-                    .partial_cmp(&width_a)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+            let ordered = ordered_by_width(&defs, &measured_widths);
             let new_rows: Vec<ButtonData> =
                 ordered.iter().map(|button| hud::to_row(button)).collect();
-            let masks: Vec<Image> = ordered
-                .iter()
-                .map(|button| {
-                    hud::make_glow_mask(
-                        measured_widths
-                            .get(button.id.code())
-                            .copied()
-                            .unwrap_or(120.0),
-                    )
-                })
-                .collect();
+            let masks = glow_masks(&ordered, &measured_widths, scale);
             let widest = ordered
                 .first()
                 .and_then(|button| measured_widths.get(button.id.code()).copied())
@@ -296,15 +287,21 @@ fn main() -> Result<()> {
         }
     });
 
+    // The scale factor the glow masks were generated for; a change means the
+    // window moved to a monitor with another DPI or the display scaling changed.
+    let applied_scale = Rc::new(Cell::new(ui.window().scale_factor()));
+
     // The native window only exists after the event loop has started, so defer
     // the raw-handle work (restyle + dock) to a single-shot timer.
     let weak = ui.as_weak();
+    let applied_scale_for_setup = applied_scale.clone();
     let setup = Timer::default();
     setup.start(
         TimerMode::SingleShot,
         Duration::from_millis(50),
         move || {
             if let Some(ui) = weak.upgrade() {
+                applied_scale_for_setup.set(ui.window().scale_factor());
                 match slint_window::to_hwnd(&ui) {
                     Ok(hud_window) => {
                         if let Err(e) = window::make_overlay(hud_window) {
@@ -344,6 +341,8 @@ fn main() -> Result<()> {
     // `ensure_docked` does nothing when the window is already in place.
     let weak = ui.as_weak();
     let settings_window_for_poll = settings_window.clone();
+    let glow_model_for_scale = glow_model.clone();
+    let applied_scale_for_poll = applied_scale.clone();
     let redock = Timer::default();
     redock.start(TimerMode::Repeated, Duration::from_millis(250), move || {
         // Slint only hides a window closed through its title bar without
@@ -358,6 +357,21 @@ fn main() -> Result<()> {
             log::info!("settings window closed; released");
         }
         if let Some(ui) = weak.upgrade() {
+            // The window can move to a monitor with another scale factor, or
+            // the display scaling can change: rebuild the glow masks at the
+            // new physical resolution. The logical widths stay the same.
+            let scale = ui.window().scale_factor();
+            if (scale - applied_scale_for_poll.get()).abs() > 0.01 {
+                applied_scale_for_poll.set(scale);
+                let widths = measured_for_scale.borrow();
+                if widths.len() >= defs_for_scale.len() {
+                    let ordered = ordered_by_width(&defs_for_scale, &widths);
+                    let masks = glow_masks(&ordered, &widths, scale);
+                    drop(widths);
+                    glow_model_for_scale.set_vec(masks);
+                    log::info!("glow masks rebuilt for scale factor {scale}");
+                }
+            }
             let Ok(hud_window) = slint_window::to_hwnd(&ui) else {
                 return;
             };
@@ -390,6 +404,41 @@ fn main() -> Result<()> {
 
     ui.run()?;
     Ok(())
+}
+
+/// Buttons ordered by their measured (logical) widths, widest first — the
+/// order the HUD rows and their glow masks are shown in.
+fn ordered_by_width<'a>(
+    defs: &'a [hud::ButtonDef],
+    widths: &HashMap<String, f32>,
+) -> Vec<&'a hud::ButtonDef> {
+    let mut ordered: Vec<&hud::ButtonDef> = defs.iter().collect();
+    ordered.sort_by(|a, b| {
+        let width_a = widths.get(a.id.code()).copied().unwrap_or(0.0);
+        let width_b = widths.get(b.id.code()).copied().unwrap_or(0.0);
+        width_b
+            .partial_cmp(&width_a)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    ordered
+}
+
+/// Glow masks for `ordered`, generated at the window's physical resolution
+/// (`scale`) while the UI displays them at their logical size.
+fn glow_masks(
+    ordered: &[&hud::ButtonDef],
+    widths: &HashMap<String, f32>,
+    scale: f32,
+) -> Vec<Image> {
+    ordered
+        .iter()
+        .map(|button| {
+            hud::make_glow_mask(
+                widths.get(button.id.code()).copied().unwrap_or(120.0),
+                scale,
+            )
+        })
+        .collect()
 }
 
 /// Starts (or restarts) the timer that drives the flowing gradient. It reads

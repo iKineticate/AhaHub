@@ -76,7 +76,8 @@ pub struct HudSettings {
     pub flow_fps: i32,
     /// Speed multiplier of the flow (1.0 = normal).
     pub flow_speed: f64,
-    /// Distance from the right screen edge, in physical pixels.
+    /// Distance from the right screen edge, in logical pixels (scaled by the
+    /// HUD's DPI when docking).
     pub screen_margin: i32,
     /// Selected gradient colour scheme (0 .. 4).
     pub scheme: i32,

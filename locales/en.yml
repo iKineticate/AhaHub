@@ -72,7 +72,7 @@ settings:
     flow-fps: "Flow frames per second"
     flow-speed: "Flow speed (percent)"
   hud:
-    margin: "Distance from right edge (px)"
+    margin: "Distance from right edge (logical px)"
   language:
     hint: "Applies immediately: the HUD button labels and this window switch to the selected language."
   about:

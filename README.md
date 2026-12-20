@@ -132,7 +132,7 @@ Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml
 | window | `overlay_opacity` | 80 | overlay window opacity (%) |
 | hud | `flow_fps` | 30 | frames per second of the flowing gradient (1–120) |
 | hud | `flow_speed` | 1.0 | flow speed multiplier (0.1–5.0) |
-| hud | `screen_margin` | 16 | distance from the right screen edge (physical px) |
+| hud | `screen_margin` | 16 | distance from the right screen edge (logical px, scaled by the HUD window's DPI) |
 | hud | `scheme` | 0 | gradient scheme (0–4; the Gradient row writes it back too) |
 
 There is one live copy per process — a global `LazyLock<RwLock<Config>>` in `config.rs`: readers take a snapshot (the border thread once per tick), and the settings window writes through one `update()` that clamps, saves and hands back the snapshot. That avoids threading a handle through the border thread, the window actions and every Slint callback, and changes need no restart.
