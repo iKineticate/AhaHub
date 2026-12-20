@@ -123,11 +123,15 @@ impl Config {
         if !crate::i18n::is_supported(&self.language) {
             self.language = crate::i18n::DEFAULT_LANGUAGE.into();
         }
-        self.border.thickness = self.border.thickness.clamp(1.0, 12.0);
-        self.border.radius = self.border.radius.clamp(0.0, 30.0);
-        self.border.hue_speed = self.border.hue_speed.clamp(0.0, 360.0);
-        self.border.lightness = self.border.lightness.clamp(0.5, 0.95);
-        self.border.chroma = self.border.chroma.clamp(0.0, 0.3);
+        let defaults = Config::default();
+        // `f64::clamp` keeps NaN as NaN, and TOML accepts `nan` / `inf`, so
+        // check finiteness before clamping anything.
+        self.border.thickness = finite(self.border.thickness, defaults.border.thickness, 1.0, 12.0);
+        self.border.radius = finite(self.border.radius, defaults.border.radius, 0.0, 30.0);
+        self.border.hue_speed =
+            finite(self.border.hue_speed, defaults.border.hue_speed, 0.0, 360.0);
+        self.border.lightness = finite(self.border.lightness, defaults.border.lightness, 0.5, 0.95);
+        self.border.chroma = finite(self.border.chroma, defaults.border.chroma, 0.0, 0.3);
         self.border.frame_ms = self.border.frame_ms.clamp(8, 200);
 
         self.window.maximize_shrink = self.window.maximize_shrink.clamp(10, 100);
@@ -139,10 +143,20 @@ impl Config {
         self.window.overlay_opacity = self.window.overlay_opacity.clamp(1, 100);
 
         self.hud.flow_fps = self.hud.flow_fps.clamp(1, 120);
-        self.hud.flow_speed = self.hud.flow_speed.clamp(0.1, 5.0);
+        self.hud.flow_speed = finite(self.hud.flow_speed, defaults.hud.flow_speed, 0.1, 5.0);
         self.hud.screen_margin = self.hud.screen_margin.clamp(0, 400);
         self.hud.scheme = self.hud.scheme.clamp(0, 4);
         self
+    }
+}
+
+/// A finite value clamped to `min..=max`; NaN and infinities fall back to
+/// `fallback` (the default for the field).
+fn finite(value: f64, fallback: f64, min: f64, max: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        fallback
     }
 }
 
