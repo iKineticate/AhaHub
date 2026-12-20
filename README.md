@@ -102,6 +102,8 @@ assets/                 packaging resources
 └─ logo.png             256px icon used inside the UI (extracted from logo.ico)
 ```
 
+> Detailed architecture, startup/click data flows, design decisions and gotchas: [ARCHITECTURE.md](ARCHITECTURE.md) (Chinese).
+
 ## Settings
 
 The **Settings** row opens a settings window. Its left side is a navigation column; every page belongs to one button or feature:

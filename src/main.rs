@@ -331,6 +331,17 @@ fn main() -> Result<()> {
         },
     );
 
+    // A close request (WM_CLOSE from another process, Alt+F4 when it could be
+    // activated) must not leave a target window click-through: hiding the main
+    // window does not always end the event loop (e.g. while the settings window
+    // is open), so release the overlay here and ask the loop to quit. Returning
+    // `HideWindow` keeps Slint's default close behaviour.
+    ui.window().on_close_requested(|| {
+        window::release_overlay();
+        let _ = slint::quit_event_loop();
+        slint::CloseRequestResponse::HideWindow
+    });
+
     // Position the window before it is shown. The native window is only created
     // after this point, and it is created at the position set here, so it never
     // appears at the system's default position for a moment first. The layout

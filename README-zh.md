@@ -98,6 +98,8 @@ assets/                 打包资源
 └─ logo.png             界面中使用的 256px 图标（由 logo.ico 提取）
 ```
 
+> 详细架构、启动/点击数据流、设计决策与注意事项见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
 ## 设置
 
 点 HUD 的 **Settings** 行打开设置窗口。窗口左侧是导航，每一页对应一个按钮或一组功能：
