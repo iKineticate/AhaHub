@@ -57,7 +57,8 @@ src/
 │  └─ uiaccess.rs       提权重启，拿到"超级置顶"
 ├─ hud/                 HUD 窗口
 │  ├─ mod.rs            右侧停靠
-│  ├─ buttons.rs        按钮目录与动作分发
+│  ├─ actions.rs        点击按钮后执行的动作（窗口操作、启动器）
+│  ├─ buttons.rs        按钮目录与动作映射
 │  ├─ glow.rs           每行的光晕遮罩
 │  └─ rows.rs           按钮定义 → 行数据
 ├─ keycast/             屏键窗口（占位）

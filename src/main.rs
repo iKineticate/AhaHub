@@ -146,94 +146,8 @@ fn main() -> Result<()> {
                 return;
             };
 
-            match id.run() {
-                hud::Action::Quit => {
-                    // Do not leave windows the user can never click again.
-                    window::release_overlay();
-                    let _ = slint::quit_event_loop();
-                }
-                hud::Action::NextScheme => {
-                    let theme = ui.global::<Theme>();
-                    let count = theme.get_scheme_count().max(1);
-                    let next = (theme.get_scheme() + 1) % count;
-                    theme.set_scheme(next);
-                    settings::config::update(|config| config.hud.scheme = next);
-                    // An open settings window previews the new scheme at once.
-                    if let Some(settings) = settings_window.borrow().as_ref() {
-                        settings.set_theme_scheme(next);
-                    }
-                    log::info!("gradient scheme -> {next}");
-                }
-
-                hud::Action::ToggleTopmost => {
-                    match slint_window::to_hwnd(&ui)
-                        .and_then(window::toggle_topmost_of_focused_window)
-                    {
-                        Ok((_, true)) => {
-                            log::info!("focused window is now always-on-top, border added");
-                        }
-                        Ok((_, false)) => {
-                            log::info!("focused window is no longer always-on-top, border removed");
-                        }
-                        Err(e) => log::warn!("cannot toggle topmost: {e}"),
-                    }
-                }
-                hud::Action::ToggleMaximize => {
-                    match slint_window::to_hwnd(&ui)
-                        .and_then(window::toggle_maximize_of_focused_window)
-                    {
-                        Ok(window::MaximizeOutcome::SkippedFullscreen) => {
-                            log::info!("focused window fills the screen; maximize skipped");
-                        }
-                        Ok(window::MaximizeOutcome::Maximized) => {
-                            log::info!("focused window is now maximized");
-                        }
-                        Ok(window::MaximizeOutcome::RestoredToShrunkWindow) => {
-                            let percent = settings::config::get().window.maximize_shrink;
-                            log::info!("focused window restored to {percent}% and centered");
-                        }
-                        Err(e) => log::warn!("cannot maximize: {e}"),
-                    }
-                }
-                hud::Action::CycleTransparency => {
-                    match slint_window::to_hwnd(&ui)
-                        .and_then(window::cycle_transparency_of_focused_window)
-                    {
-                        Ok(alpha) => {
-                            log::info!(
-                                "focused window opacity -> {}%",
-                                (alpha as u32 * 100 + 127) / 255
-                            );
-                        }
-                        Err(e) => log::warn!("cannot change transparency: {e}"),
-                    }
-                }
-                hud::Action::ToggleOverlay => {
-                    match slint_window::to_hwnd(&ui)
-                        .and_then(window::toggle_overlay_of_focused_window)
-                    {
-                        Ok(window::OverlayOutcome::Entered) => {
-                            log::info!("focused window is in overlay mode now");
-                        }
-                        Ok(window::OverlayOutcome::Left) => {
-                            log::info!("overlay window restored");
-                        }
-                        Err(e) => log::warn!("cannot toggle overlay mode: {e}"),
-                    }
-                }
-                hud::Action::LaunchAlacritty => match launcher::launch_alacritty() {
-                    Ok(()) => log::info!("Alacritty launched"),
-                    Err(e) => log::warn!("cannot launch Alacritty: {e}"),
-                },
-                hud::Action::LaunchTerminal => match launcher::launch_powershell() {
-                    Ok(()) => log::info!("terminal launched"),
-                    Err(e) => log::warn!("cannot launch the terminal: {e}"),
-                },
-                hud::Action::LaunchExplorer => match launcher::launch_explorer() {
-                    Ok(()) => log::info!("File Explorer launched"),
-                    Err(e) => log::warn!("cannot launch File Explorer: {e}"),
-                },
-                hud::Action::OpenSettings => {
+            match hud::actions::run(id, &ui, &settings_window) {
+                hud::actions::Outcome::OpenSettings => {
                     // One settings window at a time: a second press replaces
                     // the open one, which also refreshes its values.
                     let mut slot = settings_window.borrow_mut();
@@ -297,7 +211,7 @@ fn main() -> Result<()> {
                         Err(e) => log::warn!("cannot open settings: {e}"),
                     }
                 }
-                hud::Action::Continue => {}
+                hud::actions::Outcome::Handled => {}
             }
         }
     });

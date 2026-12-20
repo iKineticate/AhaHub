@@ -61,7 +61,8 @@ src/
 │  └─ uiaccess.rs       elevated relaunch for "super always-on-top"
 ├─ hud/                 the HUD window
 │  ├─ mod.rs            docking to the right edge
-│  ├─ buttons.rs        button catalogue and action dispatch
+│  ├─ actions.rs        what a clicked button does (window actions, launcher)
+│  ├─ buttons.rs        button catalogue and action mapping
 │  ├─ glow.rs           per-row glow masks
 │  └─ rows.rs           button definition → row data
 ├─ keycast/             on-screen key window (placeholder)
