@@ -99,6 +99,21 @@ fn main() -> Result<()> {
             glow_model.set_vec(masks);
             if let Some(ui) = weak.upgrade() {
                 ui.set_widest_button(widest);
+                // The window just changed width: re-dock on the next frame
+                // instead of waiting for the 250 ms watchdog, so the column
+                // does not sit shifted while the entrance animation starts.
+                let weak_dock = ui.as_weak();
+                Timer::single_shot(Duration::from_millis(16), move || {
+                    if let Some(ui) = weak_dock.upgrade() {
+                        if let Ok(hwnd) = slint_window::to_hwnd(&ui) {
+                            if let Err(e) =
+                                hud::ensure_docked(hwnd, settings::config::get().hud.screen_margin)
+                            {
+                                log::error!("overlay re-dock failed: {e}");
+                            }
+                        }
+                    }
+                });
             }
         }
     });
@@ -401,6 +416,23 @@ fn main() -> Result<()> {
             }
         },
     );
+
+    // Position the window before it is shown. The native window is only created
+    // after this point, and it is created at the position set here, so it never
+    // appears at the system's default position for a moment first. The layout
+    // size is logical pixels; the target position is physical pixels (screen
+    // metrics and the window's monitor scale, both usually the primary's). The
+    // single-shot timer below still docks the window once the native handle
+    // exists, as a fallback.
+    let (screen_width, screen_height) = hud::primary_screen_size();
+    let scale = hud::system_dpi_scale();
+    let margin = settings::config::get().hud.screen_margin as f32;
+    let x = screen_width as f32 - ui.get_startup_width() * scale - margin * scale;
+    let y = (screen_height as f32 - ui.get_startup_height() * scale) / 2.0;
+    ui.window().set_position(slint::PhysicalPosition::new(
+        x.round() as i32,
+        y.round() as i32,
+    ));
 
     ui.run()?;
     // The event loop can also end without the Exit button (e.g. another process

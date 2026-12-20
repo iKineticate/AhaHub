@@ -14,7 +14,10 @@ pub use glow::make_glow_mask;
 pub use rows::to_row;
 
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_UNAWARE, GetAwarenessFromDpiAwarenessContext, GetDpiForSystem, GetDpiForWindow,
+    GetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowRect, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE,
     SWP_NOSIZE, SetWindowPos,
@@ -39,6 +42,56 @@ pub fn ensure_docked(hud_window: HWND, margin: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// The DPI scale factor (1.0 at 96 DPI) of the window's monitor.
+pub fn dpi_scale(window: HWND) -> f32 {
+    unsafe { GetDpiForWindow(window) as f32 / 96.0 }
+}
+
+/// The system DPI scale factor (1.0 at 96 DPI): the scale of the primary
+/// monitor, which is where the HUD window is created.
+pub fn system_dpi_scale() -> f32 {
+    unsafe { GetDpiForSystem() as f32 / 96.0 }
+}
+
+/// The primary screen size in physical pixels. `GetSystemMetrics` reports
+/// logical pixels while the calling thread is not DPI aware, so those are
+/// scaled by the system DPI; an aware thread already gets physical pixels.
+pub fn primary_screen_size() -> (i32, i32) {
+    unsafe {
+        let scale = system_dpi_scale();
+        let awareness = GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext());
+        let to_physical = if awareness == DPI_AWARENESS_UNAWARE {
+            scale
+        } else {
+            1.0
+        };
+        (
+            (GetSystemMetrics(SM_CXSCREEN) as f32 * to_physical).round() as i32,
+            (GetSystemMetrics(SM_CYSCREEN) as f32 * to_physical).round() as i32,
+        )
+    }
+}
+
+/// The docked top-left corner (physical pixels) of a window on the primary
+/// screen: right-aligned with a margin of `margin_logical` logical pixels
+/// (scaled by `scale`), vertically centred.
+pub fn docked_position(
+    window_width: i32,
+    window_height: i32,
+    margin_logical: i32,
+    scale: f32,
+) -> (i32, i32) {
+    unsafe {
+        let margin = (margin_logical as f32 * scale).round() as i32;
+        let screen_width = GetSystemMetrics(SM_CXSCREEN);
+        let screen_height = GetSystemMetrics(SM_CYSCREEN);
+        (
+            screen_width - window_width - margin,
+            (screen_height - window_height) / 2,
+        )
+    }
+}
+
 /// Moves the window to its docked position. Returns whether it actually moved
 /// (false when it is already in place).
 fn place_right(hud_window: HWND, margin_logical: i32) -> Result<bool, String> {
@@ -49,14 +102,12 @@ fn place_right(hud_window: HWND, margin_logical: i32) -> Result<bool, String> {
         let window_width = window_rect.right - window_rect.left;
         let window_height = window_rect.bottom - window_rect.top;
 
-        let scale = GetDpiForWindow(hud_window) as f32 / 96.0;
-        let margin = (margin_logical as f32 * scale).round() as i32;
-
-        let screen_width = GetSystemMetrics(SM_CXSCREEN);
-        let screen_height = GetSystemMetrics(SM_CYSCREEN);
-
-        let target_x = screen_width - window_width - margin;
-        let target_y = (screen_height - window_height) / 2;
+        let (target_x, target_y) = docked_position(
+            window_width,
+            window_height,
+            margin_logical,
+            dpi_scale(hud_window),
+        );
 
         // Already in place (e.g. a periodic re-dock check): nothing to do.
         if window_rect.left == target_x && window_rect.top == target_y {

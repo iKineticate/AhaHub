@@ -58,6 +58,10 @@ export component MainWindow inherits Window {
     in property <int> measure-tick: 0;
     // Set from Rust after the initial sort: plays the staggered entrance.
     in property <bool> show-in: false;
+    // The window's content size from the layout bindings, readable before the
+    // first layout pass so Rust can position the window before it is shown.
+    out property <length> startup-width: self.width;
+    out property <length> startup-height: self.height;
 
     callback button-clicked(code: string);
     // Forwarded from every row: code + its measured natural width.
