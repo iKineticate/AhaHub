@@ -403,6 +403,9 @@ fn main() -> Result<()> {
     );
 
     ui.run()?;
+    // The event loop can also end without the Exit button (e.g. another process
+    // closes the HUD window): never leave a window click-through and unreachable.
+    window::release_overlay();
     Ok(())
 }
 
