@@ -14,8 +14,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
 
-/// Windows the HUD added `WS_EX_LAYERED` to (they did not have it before).
-static ADDED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+/// Windows the HUD added `WS_EX_LAYERED` to (they did not have it before),
+/// with the process that owned each one: a handle value is reused once its
+/// window is destroyed, so ownership is only matched again for the same
+/// process.
+struct LayeredWindow {
+    address: isize,
+    process_id: Option<u32>,
+}
+
+impl LayeredWindow {
+    fn is_current(&self) -> bool {
+        let window = HWND(self.address as *mut core::ffi::c_void);
+        let alive = unsafe { IsWindow(Some(window)).as_bool() };
+        alive && super::process_id(window) == self.process_id
+    }
+}
+
+static ADDED: Mutex<Vec<LayeredWindow>> = Mutex::new(Vec::new());
 
 /// Adds `WS_EX_LAYERED` when the window does not have it. Returns whether the
 /// HUD added it (and therefore owns it).
@@ -80,20 +96,27 @@ pub fn release_if_unused(window: HWND) {
 
 fn remember(window: HWND) {
     if let Ok(mut added) = ADDED.lock() {
-        added.retain(|&address| is_live_window(address));
+        added.retain(|tracked| tracked.is_current());
         let address = window.0 as isize;
-        if !added.contains(&address) {
-            added.push(address);
+        if !added.iter().any(|tracked| tracked.address == address) {
+            added.push(LayeredWindow {
+                address,
+                process_id: super::process_id(window),
+            });
         }
     }
 }
 
 fn take(window: HWND) -> bool {
+    let process_id = super::process_id(window);
     ADDED
         .lock()
         .map(|mut added| {
             let address = window.0 as isize;
-            if let Some(index) = added.iter().position(|&candidate| candidate == address) {
+            if let Some(index) = added
+                .iter()
+                .position(|tracked| tracked.address == address && tracked.process_id == process_id)
+            {
                 added.swap_remove(index);
                 true
             } else {
@@ -101,8 +124,4 @@ fn take(window: HWND) -> bool {
             }
         })
         .unwrap_or(false)
-}
-
-fn is_live_window(address: isize) -> bool {
-    unsafe { IsWindow(Some(HWND(address as *mut core::ffi::c_void))).as_bool() }
 }

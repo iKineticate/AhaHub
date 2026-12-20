@@ -26,6 +26,18 @@ pub use overlay_mode::OverlayOutcome;
 use size::WindowSize;
 
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+
+/// The process that owns `window`, or `None` when the window no longer exists.
+///
+/// Handles can be reused once a window is destroyed, so anything that keeps a
+/// window handle for later (the border's target list, the overlay window) also
+/// keeps this id and checks it again before touching the window.
+pub(crate) fn process_id(window: HWND) -> Option<u32> {
+    let mut pid = 0u32;
+    let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+    (thread != 0 && pid != 0).then_some(pid)
+}
 
 /// Toggles always-on-top on the focused window and reports the new state
 /// (`true` = now topmost). The focus is restored afterwards, so clicking a HUD

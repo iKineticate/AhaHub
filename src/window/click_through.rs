@@ -17,6 +17,13 @@ pub fn is_click_through(window: HWND) -> bool {
     style & WS_EX_LAYERED.0 != 0 && style & WS_EX_TRANSPARENT.0 != 0
 }
 
+/// Whether the window's style has `WS_EX_TRANSPARENT`, whether the HUD added it
+/// or someone else did. Read before adding it so only our own flag is removed
+/// again.
+pub fn has_transparent(window: HWND) -> bool {
+    ex_style(window) & WS_EX_TRANSPARENT.0 != 0
+}
+
 /// Makes `window` pass the mouse through. Adds `WS_EX_LAYERED` when the window
 /// lacks it; the alpha is left at 255 (opaque) unless the caller changes it
 /// afterwards.

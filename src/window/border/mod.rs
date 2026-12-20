@@ -19,8 +19,8 @@ mod render;
 mod window;
 
 use std::collections::HashMap;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,9 +42,36 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// be clipped by the window itself (the region still clips to the ring).
 const BAND_MARGIN: f32 = 4.0;
 
-/// Windows the HUD has pinned, as raw addresses (an HWND is not Send).
-static TRACKED_WINDOWS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
-static THREAD_STARTED: OnceLock<()> = OnceLock::new();
+/// A window the HUD has pinned: its raw address (an HWND is not Send) plus the
+/// process that owns it. A handle value is reused once its window is destroyed,
+/// so the process id is checked again before the window is touched.
+#[derive(Clone, Copy)]
+struct TrackedWindow {
+    address: isize,
+    process_id: Option<u32>,
+}
+
+impl TrackedWindow {
+    /// Whether the window still exists and still belongs to that process.
+    fn is_current(&self) -> bool {
+        let target = to_hwnd(self.address);
+        let alive = unsafe { IsWindow(Some(target)).as_bool() };
+        alive && super::process_id(target) == self.process_id
+    }
+}
+
+/// Windows the HUD has pinned.
+static TRACKED_WINDOWS: Mutex<Vec<TrackedWindow>> = Mutex::new(Vec::new());
+
+/// The border thread's lifecycle: spawned on demand, and allowed to restart
+/// when a spawn or an early initialisation failed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BorderThreadState {
+    Stopped,
+    Running,
+}
+
+static BORDER_THREAD: Mutex<BorderThreadState> = Mutex::new(BorderThreadState::Stopped);
 
 /// Band windows by target address (HWND is not Send), so `detach` can hide a
 /// border at once — before the target loses its topmost state.
@@ -71,7 +98,7 @@ unsafe extern "system" fn on_location_change(
     }
     let address = window.0 as isize;
     if let Ok(targets) = TRACKED_WINDOWS.lock() {
-        if targets.contains(&address) {
+        if targets.iter().any(|tracked| tracked.address == address) {
             POSITION_DIRTY.store(true, Ordering::Release);
         }
     }
@@ -81,18 +108,37 @@ unsafe extern "system" fn on_location_change(
 pub fn attach(target: HWND) {
     if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
         let address = target.0 as isize;
-        if !targets.contains(&address) {
-            targets.push(address);
+        if !targets.iter().any(|tracked| tracked.address == address) {
+            targets.push(TrackedWindow {
+                address,
+                process_id: super::process_id(target),
+            });
         }
     }
-    THREAD_STARTED.get_or_init(|| {
-        if let Err(error) = thread::Builder::new()
-            .name("ahahub-border".into())
-            .spawn(border_thread)
-        {
-            log::warn!("border thread failed to start: {error}");
+    start_border_thread();
+}
+
+/// Spawns the border thread when it is not running. If the thread failed to
+/// spawn or to initialise, its state goes back to `Stopped` so the next
+/// `attach` retries instead of leaving borders disabled for the whole run.
+fn start_border_thread() {
+    let Ok(mut state) = BORDER_THREAD.lock() else {
+        return;
+    };
+    if *state != BorderThreadState::Stopped {
+        return;
+    }
+    *state = BorderThreadState::Running;
+    drop(state);
+    if let Err(error) = thread::Builder::new()
+        .name("ahahub-border".into())
+        .spawn(border_thread)
+    {
+        log::warn!("border thread failed to start: {error}");
+        if let Ok(mut state) = BORDER_THREAD.lock() {
+            *state = BorderThreadState::Stopped;
         }
-    });
+    }
 }
 
 /// Stops tracking `target` and hides its border at once; the band windows are
@@ -100,7 +146,7 @@ pub fn attach(target: HWND) {
 pub fn detach(target: HWND) {
     let address = target.0 as isize;
     if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
-        targets.retain(|&candidate| candidate != address);
+        targets.retain(|tracked| tracked.address != address);
     }
     let bands = BAND_WINDOWS.lock().ok().and_then(|mut open| {
         open.iter()
@@ -116,7 +162,20 @@ pub fn detach(target: HWND) {
     }
 }
 
+/// Marks the border thread as stopped when it returns (early initialisation
+/// failure or a panic), so the next `attach` can start a new one.
+struct BorderThreadExit;
+
+impl Drop for BorderThreadExit {
+    fn drop(&mut self) {
+        if let Ok(mut state) = BORDER_THREAD.lock() {
+            *state = BorderThreadState::Stopped;
+        }
+    }
+}
+
 fn border_thread() {
+    let _exit = BorderThreadExit;
     if let Err(error) = window::register_class() {
         log::warn!("border window class registration failed: {error}");
         return;
@@ -171,7 +230,7 @@ fn border_thread() {
             for (address, border) in borders.iter_mut() {
                 // An untracked border is destroyed on the next tick; don't put
                 // its bands back above the (just unpinned) window in the meantime.
-                if !tracked.contains(address) {
+                if !tracked.iter().any(|tracked| tracked.address == *address) {
                     continue;
                 }
                 if border.position_bands() {
@@ -197,15 +256,15 @@ fn border_thread() {
             // Drop borders whose target has closed, was unpinned, or lost its
             // always-on-top state outside the HUD (another app may clear it).
             borders.retain(|address, border| {
-                let target = to_hwnd(*address);
-                let alive = unsafe { IsWindow(Some(target)).as_bool() };
-                let still_topmost = alive && super::topmost::is_topmost(target);
-                let wanted = targets.contains(address) && alive && still_topmost;
+                let tracked = targets.iter().find(|tracked| tracked.address == *address);
+                let current = tracked.is_some_and(|tracked| tracked.is_current());
+                let still_topmost = current && super::topmost::is_topmost(to_hwnd(*address));
+                let wanted = current && still_topmost;
                 if !wanted {
-                    if alive && !still_topmost {
-                        if let Ok(mut targets) = TRACKED_WINDOWS.lock() {
-                            targets.retain(|&candidate| candidate != *address);
-                        }
+                    // The window closed, its handle was reused by another
+                    // process, or it stopped being topmost: stop tracking it.
+                    if let Ok(mut tracked) = TRACKED_WINDOWS.lock() {
+                        tracked.retain(|candidate| candidate.address != *address);
                     }
                     border.destroy();
                 }
@@ -213,14 +272,12 @@ fn border_thread() {
             });
 
             // Create borders for newly pinned windows.
-            for &address in &targets {
-                if borders.contains_key(&address) {
+            for tracked in &targets {
+                let address = tracked.address;
+                if borders.contains_key(&address) || !tracked.is_current() {
                     continue;
                 }
                 let target = to_hwnd(address);
-                if !unsafe { IsWindow(Some(target)).as_bool() } {
-                    continue;
-                }
                 match Border::create(&factory, target) {
                     Some(border) => {
                         borders.insert(address, border);
@@ -231,6 +288,12 @@ fn border_thread() {
                     }
                     None => {}
                 }
+            }
+
+            // Drop targets that are gone (or whose handle now belongs to another
+            // process), so a stale address is never picked up again.
+            if let Ok(mut tracked) = TRACKED_WINDOWS.lock() {
+                tracked.retain(|tracked| tracked.is_current());
             }
 
             let border_settings = crate::settings::config::get().border;
