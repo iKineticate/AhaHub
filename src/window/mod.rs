@@ -12,16 +12,16 @@ mod click_through;
 pub mod focus;
 mod layered;
 mod maximize;
-mod overlay;
 mod overlay_mode;
+mod overlay_window;
 mod size;
 mod target;
 mod topmost;
 mod transparent;
 
 pub use maximize::MaximizeOutcome;
-pub use overlay::{keep_on_top, make_overlay};
 pub use overlay_mode::OverlayOutcome;
+pub use overlay_window::{keep_on_top, make_overlay};
 
 use size::WindowSize;
 
@@ -102,7 +102,7 @@ pub fn cycle_transparency_of_focused_window(hud_window: HWND) -> Result<u8, Stri
 /// window into overlay mode.
 pub fn toggle_overlay_of_focused_window(hud_window: HWND) -> Result<OverlayOutcome, String> {
     if overlay_mode::leave() {
-        let _ = overlay::keep_on_top(hud_window);
+        let _ = overlay_window::keep_on_top(hud_window);
         return Ok(OverlayOutcome::Left);
     }
     apply_to_focused_window(hud_window, |window| {
@@ -127,7 +127,7 @@ fn apply_to_focused_window<T>(
 
     // The operation may have raised another window above the HUD; the 250 ms
     // watchdog would fix that too, but it should never disappear from sight.
-    let _ = overlay::keep_on_top(hud_window);
+    let _ = overlay_window::keep_on_top(hud_window);
     focus::restore_foreground(focused_window);
 
     Ok(operation_result)

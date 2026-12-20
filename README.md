@@ -80,7 +80,7 @@ src/
    ├─ focus.rs          who has the focus, and giving it back
    ├─ layered.rs        WS_EX_LAYERED bookkeeping for Transparent and Overlay
    ├─ maximize.rs       maximise / shrink to 80% and centre
-   ├─ overlay.rs        our own window: styles, staying on top
+   ├─ overlay_window.rs our own window: styles, staying on top
    ├─ overlay_mode.rs   the one overlay window: click-through, 80%, topmost
    ├─ target.rs         which window has the focus
    ├─ size.rs           Normal / Maximized / Fullscreen classification

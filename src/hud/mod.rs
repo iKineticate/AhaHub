@@ -1,10 +1,12 @@
 //! The HUD: a column of buttons docked to the right edge of the screen.
 //!
-//! `buttons` / `glow` / `rows` describe what the column contains; the functions
+//! `buttons` / `glow` / `rows` describe what the column contains, and
+//! `actions` performs what a clicked row does; the functions
 //! below place its window. The window *properties* it shares with the keycast
 //! window (tool window, never activated, always on top) live in
-//! [`crate::window::overlay`].
+//! [`crate::window::overlay_window`].
 
+pub mod actions;
 mod buttons;
 mod glow;
 mod rows;

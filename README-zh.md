@@ -76,7 +76,7 @@ src/
    ├─ focus.rs          焦点读取 / 归还
    ├─ layered.rs        Transparent 与 Overlay 共用的 WS_EX_LAYERED 记账
    ├─ maximize.rs       最大化 / 缩到 80% 并居中
-   ├─ overlay.rs        我们自己的窗口：样式、保持置顶
+   ├─ overlay_window.rs 我们自己的窗口：样式、保持置顶
    ├─ overlay_mode.rs   overlay 窗口：穿透、80% 透明、置顶（单窗口）
    ├─ target.rs         谁持有焦点
    ├─ size.rs           Normal / Maximized / Fullscreen 分类
