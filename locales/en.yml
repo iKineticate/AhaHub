@@ -68,7 +68,7 @@ settings:
     flow: "Flow"
     layout: "Layout"
   theme:
-    scheme: "Gradient scheme (0–4)"
+    scheme: "Gradient scheme"
     flow-fps: "Flow frames per second"
     flow-speed: "Flow speed (percent)"
   hud:
@@ -81,3 +81,11 @@ settings:
     author: "Author"
     repository: "Repository"
     built-with: "Built with"
+
+theme:
+  scheme:
+    aurora: "Aurora"
+    candy: "Candy"
+    rosy-celestial: "Rosy Celestial"
+    prism: "Prism"
+    pulse: "Pulse"

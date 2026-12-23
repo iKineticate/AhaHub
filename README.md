@@ -39,7 +39,7 @@ The on-screen order is by measured width, so this list is not the visual order.
 | Terminal | — | Opens Windows Terminal running PowerShell (falls back to `powershell.exe`) |
 | Alacritty | — | Opens Alacritty with its default configuration |
 | Explorer | — | Opens File Explorer |
-| Gradient | — | Cycles the gradient scheme |
+| Hub Theme | — | Cycles the gradient scheme (named schemes; see the settings) |
 | Keycast | — | *placeholder — on-screen key display* |
 | Hide | — | *placeholder* |
 | Settings | — | Opens the settings window for the border, window-action and HUD settings; its About section shows the name, version and license |
@@ -136,7 +136,7 @@ Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml
 | hud | `flow_fps` | 30 | frames per second of the flowing gradient (1–120) |
 | hud | `flow_speed` | 1.0 | flow speed multiplier (0.1–5.0) |
 | hud | `screen_margin` | 16 | distance from the right screen edge (logical px, scaled by the HUD window's DPI) |
-| hud | `scheme` | 0 | gradient scheme (0–4; the Gradient row writes it back too) |
+| hud | `scheme` | `aurora` | gradient scheme id: `aurora`, `candy`, `rosy-celestial`, `prism`, `pulse` (the Hub Theme row cycles it too; old numeric values are migrated on load) |
 
 There is one live copy per process — a global `LazyLock<RwLock<Config>>` in `config.rs`: readers take a snapshot (the border thread once per tick), and the settings window writes through one `update()` that clamps, saves and hands back the snapshot. That avoids threading a handle through the border thread, the window actions and every Slint callback, and changes need no restart.
 

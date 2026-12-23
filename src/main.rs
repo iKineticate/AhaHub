@@ -9,6 +9,7 @@ mod keycast;
 mod launcher;
 mod settings;
 mod slint_window;
+mod theme;
 mod window;
 
 use std::cell::{Cell, RefCell};
@@ -38,7 +39,7 @@ fn main() -> Result<()> {
 
     let ui = MainWindow::new()?;
     ui.global::<Theme>()
-        .set_scheme(settings::config::get().hud.scheme);
+        .set_scheme(theme::resolve(&settings::config::get().hud.scheme));
 
     // Build the button model. The initial order is a rough guess; the real
     // order is computed from measured pixel widths further down.
@@ -185,7 +186,8 @@ fn main() -> Result<()> {
                                 }
                             });
                         }
-                        ui.global::<Theme>().set_scheme(config.hud.scheme);
+                        ui.global::<Theme>()
+                            .set_scheme(theme::resolve(&config.hud.scheme));
                         if let Ok(hud_window) = slint_window::to_hwnd(&ui) {
                             if let Err(e) = hud::ensure_docked(hud_window, config.hud.screen_margin)
                             {

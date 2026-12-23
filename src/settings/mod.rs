@@ -227,7 +227,12 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window.set_transparency_high(config.window.transparency_high);
     window.set_transparency_low(config.window.transparency_low);
     window.set_overlay_opacity(config.window.overlay_opacity);
-    window.set_theme_scheme(config.hud.scheme);
+    window.set_scheme_names(strings(
+        crate::theme::names().map(SharedString::from).collect(),
+    ));
+    window.set_scheme_index(crate::theme::index(crate::theme::resolve(
+        &config.hud.scheme,
+    )));
     window.set_theme_flow_fps(config.hud.flow_fps);
     window.set_theme_flow_speed((config.hud.flow_speed * 100.0).round() as i32);
     window.set_hud_screen_margin(config.hud.screen_margin);

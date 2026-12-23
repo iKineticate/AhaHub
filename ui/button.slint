@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Theme, ThemeScheme } from "theme.slint";
 
 // A single glowing row for the overlay hub.
 //
@@ -31,7 +31,7 @@ export component HoverButton inherits Rectangle {
     in property <bool> show-in: false;
     in property <float> flow-time: 0.0;
     // Active gradient colour scheme (see Theme.paper-color).
-    in property <int> scheme: 0;
+    in property <ThemeScheme> scheme: ThemeScheme.Aurora;
     in property <length> paper-width: 1px;
     in property <length> paper-height: 1px;
 

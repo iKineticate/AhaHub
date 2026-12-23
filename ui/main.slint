@@ -1,8 +1,10 @@
 import { HoverButton } from "button.slint";
 import { SettingsWindow } from "settings.slint";
-import { Theme } from "theme.slint";
+import { Theme, ThemeScheme } from "theme.slint";
 // Re-exported so the app can drive `Theme.scheme` from Rust.
 export { Theme }
+// Re-exported so Rust can name the scheme enum (config ids, cycling).
+export { ThemeScheme }
 // Compiled together with the HUD; opened from Rust.
 export { SettingsWindow }
 

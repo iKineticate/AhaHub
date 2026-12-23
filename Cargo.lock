@@ -3,6 +3,25 @@
 version = 4
 
 [[package]]
+name = "AhaHub"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "env_logger",
+ "log",
+ "raw-window-handle",
+ "rust-i18n",
+ "serde",
+ "slint",
+ "slint-build",
+ "strum",
+ "toml 1.2.3+spec-1.1.0",
+ "windows 0.101.0",
+ "windows-numerics 0.101.0",
+]
+
+[[package]]
 name = "ab_glyph"
 version = "0.2.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -131,25 +150,6 @@ name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
-
-[[package]]
-name = "ahahub"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "embed-resource",
- "env_logger",
- "log",
- "raw-window-handle",
- "rust-i18n",
- "serde",
- "slint",
- "slint-build",
- "strum",
- "toml 1.2.3+spec-1.1.0",
- "windows 0.101.0",
- "windows-numerics 0.101.0",
-]
 
 [[package]]
 name = "ahash"

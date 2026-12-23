@@ -37,16 +37,16 @@ pub fn run(
             let _ = slint::quit_event_loop();
         }
         Action::NextScheme => {
-            let theme = ui.global::<Theme>();
-            let count = theme.get_scheme_count().max(1);
-            let next = (theme.get_scheme() + 1) % count;
-            theme.set_scheme(next);
-            config::update(|config| config.hud.scheme = next);
-            // An open settings window previews the new scheme at once.
+            let global = ui.global::<Theme>();
+            let next = crate::theme::next(global.get_scheme());
+            global.set_scheme(next);
+            config::update(|config| config.hud.scheme = crate::theme::id(next).into());
+            // The settings window follows `Theme.scheme` by itself; only its
+            // list marker has to move with the new scheme.
             if let Some(settings) = settings_window.borrow().as_ref() {
-                settings.set_theme_scheme(next);
+                settings.set_scheme_index(crate::theme::index(next));
             }
-            log::info!("gradient scheme -> {next}");
+            log::info!("gradient scheme -> {}", crate::theme::display_name(next));
         }
         Action::ToggleTopmost => {
             match crate::slint_window::to_hwnd(ui)

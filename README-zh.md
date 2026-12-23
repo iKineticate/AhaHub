@@ -35,7 +35,7 @@ cargo build --release  # 优化版
 | Terminal | — | 用 Windows Terminal 打开 PowerShell（没有 Windows Terminal 时退回 `powershell.exe`） |
 | Alacritty | — | 用默认配置打开 Alacritty |
 | Explorer | — | 打开文件资源管理器 |
-| Gradient | — | 切换渐变配色 |
+| Hub Theme | — | 切换渐变配色方案（带名字的方案，可在设置里选择） |
 | Keycast | — | *占位 —— 屏幕按键显示* |
 | Hide | — | *占位* |
 | Settings | — | 打开设置窗口，实时修改边框、窗口动作与 HUD 的参数；窗口底部有“关于”（名称、版本、协议） |
@@ -132,7 +132,7 @@ assets/                 打包资源
 | hud | `flow_fps` | 30 | 渐变流动的帧率（1–120） |
 | hud | `flow_speed` | 1.0 | 渐变流动速度倍率（0.1–5.0） |
 | hud | `screen_margin` | 16 | HUD 距屏幕右边缘的距离（逻辑像素，按 HUD 窗口 DPI 缩放） |
-| hud | `scheme` | 0 | 渐变配色方案（0–4，Gradient 行切换时也会写回） |
+| hud | `scheme` | `aurora` | 渐变配色方案 id：`aurora`、`candy`、`rosy-celestial`、`prism`、`pulse`（Hub Theme 行切换时也会写回；旧的数字值在读取时会自动迁移） |
 
 配置只在进程里存一份（`config.rs` 里的全局 `LazyLock<RwLock<Config>>`）：读路径拿快照（边框线程每拍一次），设置窗口通过一个 `update()` 写入、校验并落盘。这样不用把配置句柄穿进边框线程、窗口动作和每个 Slint 回调，改参数也无需重启。
 

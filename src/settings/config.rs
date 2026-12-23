@@ -79,8 +79,8 @@ pub struct HudSettings {
     /// Distance from the right screen edge, in logical pixels (scaled by the
     /// HUD's DPI when docking).
     pub screen_margin: i32,
-    /// Selected gradient colour scheme (0 .. 4).
-    pub scheme: i32,
+    /// Selected gradient colour scheme, by its stable id (see `crate::theme`).
+    pub scheme: String,
 }
 
 impl Default for HudSettings {
@@ -89,7 +89,7 @@ impl Default for HudSettings {
             flow_fps: 30,
             flow_speed: 1.0,
             screen_margin: 16,
-            scheme: 0,
+            scheme: crate::theme::id(crate::theme::DEFAULT).into(),
         }
     }
 }
@@ -123,6 +123,9 @@ impl Config {
         if !crate::i18n::is_supported(&self.language) {
             self.language = crate::i18n::DEFAULT_LANGUAGE.into();
         }
+        if crate::theme::from_id(&self.hud.scheme).is_none() {
+            self.hud.scheme = crate::theme::id(crate::theme::DEFAULT).into();
+        }
         let defaults = Config::default();
         // `f64::clamp` keeps NaN as NaN, and TOML accepts `nan` / `inf`, so
         // check finiteness before clamping anything.
@@ -145,7 +148,6 @@ impl Config {
         self.hud.flow_fps = self.hud.flow_fps.clamp(1, 120);
         self.hud.flow_speed = finite(self.hud.flow_speed, defaults.hud.flow_speed, 0.1, 5.0);
         self.hud.screen_margin = self.hud.screen_margin.clamp(0, 400);
-        self.hud.scheme = self.hud.scheme.clamp(0, 4);
         self
     }
 }
@@ -229,7 +231,8 @@ pub fn set(name: &str, value: i32) -> Config {
             "hud.flow_fps" => config.hud.flow_fps = value,
             "hud.flow_speed" => config.hud.flow_speed = float / 100.0,
             "hud.screen_margin" => config.hud.screen_margin = value,
-            "hud.scheme" => config.hud.scheme = value,
+            // The settings window's scheme list reports the list index.
+            "hud.scheme" => config.hud.scheme = crate::theme::id_at(value).into(),
             other => log::warn!("unknown setting {other}"),
         }
     })
@@ -250,8 +253,17 @@ impl HudSettings {
 fn load() -> Config {
     let path = path();
     match std::fs::read_to_string(&path) {
-        Ok(text) => match toml::from_str::<Config>(&text) {
-            Ok(config) => config.sanitized(),
+        Ok(text) => match toml::from_str::<toml::Table>(&text) {
+            Ok(mut table) => {
+                migrate_legacy_scheme(&mut table);
+                match table.try_into::<Config>() {
+                    Ok(config) => config.sanitized(),
+                    Err(error) => {
+                        log::warn!("cannot parse {}: {error}; using defaults", path.display());
+                        Config::default()
+                    }
+                }
+            }
             Err(error) => {
                 log::warn!("cannot parse {}: {error}; using defaults", path.display());
                 Config::default()
@@ -263,6 +275,24 @@ fn load() -> Config {
             Config::default()
         }
     }
+}
+
+/// Older versions stored the gradient scheme as a number (0..4). Turn it into
+/// the scheme's id before parsing, so the rest of an old file still loads.
+fn migrate_legacy_scheme(table: &mut toml::Table) {
+    let Some(hud) = table.get_mut("hud").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    let Some(index) = hud.get("scheme").and_then(toml::Value::as_integer) else {
+        return;
+    };
+    // Out-of-range numbers become the default scheme (see `theme::id_at`); a
+    // bad legacy value must not make the whole file fail to parse.
+    let index = i32::try_from(index).unwrap_or(-1);
+    hud.insert(
+        "scheme".into(),
+        toml::Value::String(crate::theme::id_at(index).into()),
+    );
 }
 
 fn save(config: &Config) -> std::io::Result<()> {
@@ -323,7 +353,6 @@ mod tests {
         config.hud.flow_fps = 1000;
         config.hud.flow_speed = 50.0;
         config.hud.screen_margin = 99999;
-        config.hud.scheme = 42;
 
         let sanitized = config.sanitized();
         assert_eq!(sanitized.border.thickness, 12.0);
@@ -339,7 +368,6 @@ mod tests {
         assert_eq!(sanitized.hud.flow_fps, 120);
         assert_eq!(sanitized.hud.flow_speed, 5.0);
         assert_eq!(sanitized.hud.screen_margin, 400);
-        assert_eq!(sanitized.hud.scheme, 4);
     }
 
     #[test]
@@ -362,6 +390,33 @@ mod tests {
         let mut config = Config::default();
         config.language = "zh-CN".into();
         assert_eq!(config.sanitized().language, "zh-CN");
+    }
+
+    #[test]
+    fn sanitize_falls_back_to_the_default_scheme_for_unknown_ids() {
+        let mut config = Config::default();
+        config.hud.scheme = "rainbow".into();
+        assert_eq!(config.sanitized().hud.scheme, "aurora");
+
+        let mut config = Config::default();
+        config.hud.scheme = "candy".into();
+        assert_eq!(config.sanitized().hud.scheme, "candy");
+    }
+
+    #[test]
+    fn legacy_numeric_scheme_is_migrated_to_its_id() {
+        let mut table: toml::Table = toml::from_str("[hud]\nscheme = 2\n").unwrap();
+        migrate_legacy_scheme(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.scheme, "rosy-celestial");
+    }
+
+    #[test]
+    fn scheme_names_are_left_alone_by_the_migration() {
+        let mut table: toml::Table = toml::from_str("[hud]\nscheme = \"prism\"\n").unwrap();
+        migrate_legacy_scheme(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.scheme, "prism");
     }
 
     #[test]

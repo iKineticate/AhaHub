@@ -68,7 +68,7 @@ settings:
     flow: "流动"
     layout: "布局"
   theme:
-    scheme: "渐变方案（0–4）"
+    scheme: "渐变方案"
     flow-fps: "流动帧率"
     flow-speed: "流动速度（百分比）"
   hud:
@@ -81,3 +81,11 @@ settings:
     author: "作者"
     repository: "仓库"
     built-with: "界面库"
+
+theme:
+  scheme:
+    aurora: "极光"
+    candy: "糖果"
+    rosy-celestial: "粉霞天女"
+    prism: "棱镜"
+    pulse: "脉冲"

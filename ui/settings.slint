@@ -13,7 +13,7 @@
 
 import { Button, Palette, ScrollView, SpinBox } from "std-widgets.slint";
 // The HUD's gradient themes — the settings window's accents follow them.
-import { Theme } from "theme.slint";
+import { Theme, ThemeScheme } from "theme.slint";
 
 // One "label + number" row of a page.
 component SettingRow {
@@ -188,29 +188,30 @@ export component SettingsWindow inherits Window {
     default-font-size: 14px;
 
     // ---- theme (the HUD's flowing gradient) ----
-    // `theme-scheme` is the value control further down; the flow clock is
-    // kept in sync from Rust. Surfaces and text come from the Fluent palette
-    // (so the window follows the system's light/dark mode); accents are
-    // sampled from the same gradient the HUD's buttons use, darkened in light
-    // mode so they stay readable on a light background.
+    // The selected scheme is `Theme.scheme` (the HUD's global), so the accents
+    // always preview exactly what the HUD shows; the flow clock is kept in sync
+    // from Rust. Surfaces and text come from the Fluent palette (so the window
+    // follows the system's light/dark mode); accents are sampled from the same
+    // gradient the HUD's buttons use, darkened in light mode so they stay
+    // readable on a light background.
     in property <float> flow-time: 0.0;
     property <bool> dark-mode: Palette.color-scheme == ColorScheme.dark;
-    property <color> accent: Theme.paper-color(0.5, 0.25, root.flow-time, root.theme-scheme)
+    property <color> accent: Theme.paper-color(0.5, 0.25, root.flow-time, Theme.scheme)
         .mix(#000000, root.dark-mode ? 1.0 : 0.5);
     property <brush> accent-brush: @linear-gradient(
         135deg,
-        Theme.paper-color(0.0, 0.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 0%,
-        Theme.paper-color(0.5, 0.5, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 50%,
-        Theme.paper-color(1.0, 1.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 100%
+        Theme.paper-color(0.0, 0.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 0%,
+        Theme.paper-color(0.5, 0.5, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 50%,
+        Theme.paper-color(1.0, 1.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 100%
     );
     // Gradient bars (the line under the header, the active navigation marker,
     // the About divider) need much less darkening in light mode than text does,
     // or their colours read as a plain dark line instead of the theme gradient.
     property <brush> bar-brush: @linear-gradient(
         135deg,
-        Theme.paper-color(0.0, 0.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 0%,
-        Theme.paper-color(0.5, 0.5, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 50%,
-        Theme.paper-color(1.0, 1.0, root.flow-time, root.theme-scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 100%
+        Theme.paper-color(0.0, 0.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 0%,
+        Theme.paper-color(0.5, 0.5, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 50%,
+        Theme.paper-color(1.0, 1.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 100%
     );
 
     // ---- translated text (filled from Rust) ----
@@ -245,10 +246,14 @@ export component SettingsWindow inherits Window {
     // Sub-section titles inside the Hub page: theme, flow, layout.
     in property <[string]> hub-subsections: ["Theme", "Flow", "Layout"];
     in property <[string]> theme-labels: [
-        "Gradient scheme (0–4)",
+        "Gradient scheme",
         "Flow frames per second",
         "Flow speed (percent)"
     ];
+    // Names of the gradient schemes, in the order of `ThemeScheme`; the active
+    // one is `scheme-index`.
+    in property <[string]> scheme-names: [];
+    in property <int> scheme-index: 0;
     in property <[string]> hud-labels: ["Distance from right edge (logical px)"];
     in property <string> language-hint: "Applies immediately: the HUD button labels and this window switch to the selected language.";
     in property <string> app-name: "AhaHub";
@@ -281,7 +286,6 @@ export component SettingsWindow inherits Window {
     in-out property <int> transparency-high;
     in-out property <int> transparency-low;
     in-out property <int> overlay-opacity;
-    in-out property <int> theme-scheme;
     in-out property <int> theme-flow-fps;
     in-out property <int> theme-flow-speed;
     in-out property <int> hud-screen-margin;
@@ -495,15 +499,15 @@ export component SettingsWindow inherits Window {
                                 font-weight: 600;
                                 color: root.accent;
                             }
-                            SettingRow {
-                                label: root.theme-labels[0];
-                                minimum: 0;
-                                maximum: 4;
-                                value: root.theme-scheme;
-                                changed(v) => {
-                                    root.theme-scheme = v;
-                                    root.setting-changed("hud.scheme", v);
-                                }
+                            Text {
+                                text: root.theme-labels[0];
+                                color: Palette.foreground;
+                            }
+                            for name[i] in root.scheme-names : ChoiceItem {
+                                label: name;
+                                active: root.scheme-index == i;
+                                accent: root.accent;
+                                clicked => { root.setting-changed("hud.scheme", i); }
                             }
 
                             Rectangle {

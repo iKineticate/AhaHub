@@ -12,11 +12,20 @@
 // whereas staying on the hue circle at high chroma keeps every stop vivid and
 // avoids banding.
 
+// Named gradient colour schemes. The declaration order is the cycling order of
+// the Hub Theme button; the scheme's *name* (not its position) is what the
+// config stores, so variants can be reordered or extended later.
+export enum ThemeScheme {
+    Aurora,
+    Candy,
+    RosyCelestial,
+    Prism,
+    Pulse,
+}
+
 export global Theme {
-    // Active gradient scheme. Cycled by the "Gradient" button.
-    in-out property <int> scheme: 0;
-    // Must match the number of branches in `paper-color`.
-    out property <int> scheme-count: 5;
+    // Active gradient scheme. Cycled by the Hub Theme button.
+    in-out property <ThemeScheme> scheme: ThemeScheme.Aurora;
 
     // ---- sRGB <-> linear light ----
     pure function to-linear(c: float) -> float {
@@ -90,37 +99,38 @@ export global Theme {
         return oklch-color(l0 + (l1 - l0) * k, ch0 + (ch1 - ch0) * k, h0 + dh * k);
     }
 
-    // The dark "breath" placed between two anchors: their blended hue/chroma
-    // pushed down in lightness. Interleaving these with the vivid anchors gives
-    // the flow a bright -> dark -> bright rhythm (layered bands).
-    pure function shade(c0: color, c1: color) -> color {
+    // The light "breath" placed between two anchors: their blended hue/chroma
+    // lifted toward white. Interleaving these with the vivid anchors gives the
+    // flow a vivid -> pale -> vivid rhythm (layered bands), with no dark bands
+    // that would look gloomy on a light desktop.
+    pure function tint(c0: color, c1: color) -> color {
         let raw = lab-h(c1) - lab-h(c0);
         let dh = raw > 180.0 ? raw - 360.0 : (raw < -180.0 ? raw + 360.0 : raw);
         let l = (lab-l(c0) + lab-l(c1)) * 0.5;
         let ch = (lab-c(c0) + lab-c(c1)) * 0.5;
-        return oklch-color(l * 0.45, ch * 0.9, lab-h(c0) + dh * 0.5);
+        return oklch-color(l + (1.0 - l) * 0.45, ch * 0.85, lab-h(c0) + dh * 0.5);
     }
 
-    // A cyclic ramp that alternates eight vivid anchors with the dark blend
-    // between each adjacent pair: c0 -> shade(c0,c1) -> c1 -> ... -> c0.
-    pure function ramp-shade8(f: float, c0: color, c1: color, c2: color, c3: color, c4: color, c5: color, c6: color, c7: color) -> color {
+    // A cyclic ramp that alternates eight vivid anchors with the pale tint
+    // between each adjacent pair: c0 -> tint(c0,c1) -> c1 -> ... -> c0.
+    pure function ramp-tint8(f: float, c0: color, c1: color, c2: color, c3: color, c4: color, c5: color, c6: color, c7: color) -> color {
         let t = f * 16.0;
-        return t < 1.0 ? oklch-mix(c0, shade(c0, c1), t)
-            : t < 2.0 ? oklch-mix(shade(c0, c1), c1, t - 1.0)
-            : t < 3.0 ? oklch-mix(c1, shade(c1, c2), t - 2.0)
-            : t < 4.0 ? oklch-mix(shade(c1, c2), c2, t - 3.0)
-            : t < 5.0 ? oklch-mix(c2, shade(c2, c3), t - 4.0)
-            : t < 6.0 ? oklch-mix(shade(c2, c3), c3, t - 5.0)
-            : t < 7.0 ? oklch-mix(c3, shade(c3, c4), t - 6.0)
-            : t < 8.0 ? oklch-mix(shade(c3, c4), c4, t - 7.0)
-            : t < 9.0 ? oklch-mix(c4, shade(c4, c5), t - 8.0)
-            : t < 10.0 ? oklch-mix(shade(c4, c5), c5, t - 9.0)
-            : t < 11.0 ? oklch-mix(c5, shade(c5, c6), t - 10.0)
-            : t < 12.0 ? oklch-mix(shade(c5, c6), c6, t - 11.0)
-            : t < 13.0 ? oklch-mix(c6, shade(c6, c7), t - 12.0)
-            : t < 14.0 ? oklch-mix(shade(c6, c7), c7, t - 13.0)
-            : t < 15.0 ? oklch-mix(c7, shade(c7, c0), t - 14.0)
-            : oklch-mix(shade(c7, c0), c0, t - 15.0);
+        return t < 1.0 ? oklch-mix(c0, tint(c0, c1), t)
+            : t < 2.0 ? oklch-mix(tint(c0, c1), c1, t - 1.0)
+            : t < 3.0 ? oklch-mix(c1, tint(c1, c2), t - 2.0)
+            : t < 4.0 ? oklch-mix(tint(c1, c2), c2, t - 3.0)
+            : t < 5.0 ? oklch-mix(c2, tint(c2, c3), t - 4.0)
+            : t < 6.0 ? oklch-mix(tint(c2, c3), c3, t - 5.0)
+            : t < 7.0 ? oklch-mix(c3, tint(c3, c4), t - 6.0)
+            : t < 8.0 ? oklch-mix(tint(c3, c4), c4, t - 7.0)
+            : t < 9.0 ? oklch-mix(c4, tint(c4, c5), t - 8.0)
+            : t < 10.0 ? oklch-mix(tint(c4, c5), c5, t - 9.0)
+            : t < 11.0 ? oklch-mix(c5, tint(c5, c6), t - 10.0)
+            : t < 12.0 ? oklch-mix(tint(c5, c6), c6, t - 11.0)
+            : t < 13.0 ? oklch-mix(c6, tint(c6, c7), t - 12.0)
+            : t < 14.0 ? oklch-mix(tint(c6, c7), c7, t - 13.0)
+            : t < 15.0 ? oklch-mix(c7, tint(c7, c0), t - 14.0)
+            : oklch-mix(tint(c7, c0), c0, t - 15.0);
     }
 
     // A cyclic ramp through three anchors (a -> b -> c -> a).
@@ -146,39 +156,44 @@ export global Theme {
     // Return the paper colour at normalized position (u, v) in [0, 1] at time
     // t (seconds). `f` is a phase that wraps around 1, so every scheme has to
     // be cyclic.
-    public pure function paper-color(u: float, v: float, t: float, scheme: int) -> color {
-        // Scheme 4 (Pulse) varies faster across space so several bright/dark
-        // bands fit on the column; the others keep the original slow flow.
-        let spatial = scheme == 4 ? 0.55 : 0.2;
+    public pure function paper-color(u: float, v: float, t: float, scheme: ThemeScheme) -> color {
+        // Pulse varies faster across space so several bright/dark bands fit on
+        // the column; the others keep the original slow flow.
+        let spatial = scheme == ThemeScheme.Pulse ? 0.55 : 0.2;
         let f = Math.mod((u + v) * spatial - t / 18.0, 1.0);
-        if (scheme == 1) {
+        if (scheme == ThemeScheme.Candy) {
             // Candy: pink -> yellow -> mint.
             return ramp(f, #ff6fb5, #ffd93d, #4dffb8);
         }
-        if (scheme == 2) {
+        if (scheme == ThemeScheme.RosyCelestial) {
             // Rosy Celestial: peach -> rose -> orchid -> periwinkle.
             return ramp8(f, #ffe5ce, #ffd0ba, #ffb9b0, #ffa2b0, #fd8dba, #ec7cca, #cd72de, #9c71f2);
         }
 
-        if (scheme == 3) {
+        if (scheme == ThemeScheme.Prism) {
             // Prism: coral -> pink -> lavender -> sky -> teal -> sage -> moss.
             return ramp8(f, #f38181, #ea86c6, #b09ff7, #51b8fc, #00c5d3, #5bc899, #a6c06f, #e1b172);
         }
-        if (scheme == 4) {
-            // Pulse: a soft multi-hue palette, with a darkened blend between
-            // each adjacent pair so the flow alternates bright and dark bands.
-            return ramp-shade8(f, #a0d9f2, #8dded2, #9ddda7, #c0d57f, #e3c978, #fcbb9e, #ffb0d2, #f7b0ff);
+        if (scheme == ThemeScheme.Pulse) {
+            // Pulse: a vivid rainbow at a medium lightness (OKLCH L 0.73,
+            // C 0.17, hues 230° -> 325°) with a pale tint between each adjacent
+            // pair, so the flow alternates vivid and light bands — no dark
+            // bands, so it does not look gloomy on a light desktop.
+            return ramp-tint8(f, #00b9fd, #00c7c9, #00c782, #8fb928, #d1a000, #fa8233, #ff7485, #dc7ee2);
         }
-        // Scheme 0 (original): hue sweep through green -> cyan -> blue ->
-        // violet -> magenta -> pink at full saturation, so it never goes gray.
+        // Aurora: hue sweep through green -> cyan -> blue -> violet ->
+        // magenta -> pink. Done in OKLCH so the hues stay vivid without the
+        // neon of a full-saturation HSV sweep. Chroma 0.16 keeps the colours
+        // rich; the lightness dips a little at the blue midpoint (wave 0.5)
+        // so the sweep still has some depth instead of one flat brightness.
         let wave = 0.5 - 0.5 * Math.cos(f * 360deg);
-        return Colors.hsv(145.0 + 200.0 * wave, 0.9, 1.0);
+        return oklch-color(0.80 - 0.06 * Math.sin(wave * 180deg), 0.16, 145.0 + 200.0 * wave);
     }
 
     // Like `paper-color`, but with an explicit alpha (0..1), for soft glow
     // layers. Keeps the same vivid RGB so the glow never goes gray.
     // Note: `.red/.green/.blue` are already in 0..255 (RgbaColor<u8>).
-    public pure function paper-color-alpha(u: float, v: float, t: float, a: float, scheme: int) -> color {
+    public pure function paper-color-alpha(u: float, v: float, t: float, a: float, scheme: ThemeScheme) -> color {
         let c = paper-color(u, v, t, scheme);
         return Colors.rgba(c.red, c.green, c.blue, a);
     }

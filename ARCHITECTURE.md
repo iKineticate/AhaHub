@@ -313,11 +313,12 @@ flowchart TD
 - Slint 没有 `@tr` 集成，所有 UI 文案通过属性传入：`settings::fill()` 里 `t!(key)` 填 `[string]` 模型；HUD 行文案在 `hud::rows::to_row` 里每次重新查（所以切换语言后重建 rows 就能拿到新文案）。
 - 加语言：`locales/<locale>.yml` + 在 `i18n::LANGUAGES` 注册；设置窗口的语言列表自动跟着它走。
 - 按钮/徽标/设置页的 key 分别在 `hud/buttons.rs` 的 `label_key()/badge_key()` 和 `settings/mod.rs::fill()` 中对应。
+- 渐变配色方案的显示名走 `theme.scheme.<id>`（`src/theme.rs::display_name`，随语言切换）；方案 id 本身不翻译。
 
 ### 8. 配置
 
 - 全局 `CONFIG: LazyLock<RwLock<Config>>`；`get()` 返回快照（border 线程每 tick 读、动作执行时读）；`update(|c| ...)` 修改后 `sanitized()` + 写盘 + 返回快照；`set(name, value)` 是设置窗口用的字符串路由；`reset()` 回默认。
-- `sanitized()`：浮点先 `is_finite()`（TOML 允许 `nan`/`inf`，`clamp` 不会处理它们）再 clamp；透明度两步保持 `low < high`；语言不在表里回退 `en`。
+- `sanitized()`：浮点先 `is_finite()`（TOML 允许 `nan`/`inf`，`clamp` 不会处理它们）再 clamp；透明度两步保持 `low < high`；语言不在表里回退 `en`；`hud.scheme` 存方案 id 字符串（`aurora`/`candy`/`rosy-celestial`/`prism`/`pulse`），未知 id 回退 `aurora`，旧版数字在 `load()` 里迁移。
 - 文件 `%APPDATA%\ahahub\config.toml`：缺失键用默认值（`#[serde(default)]`），未知键忽略；写盘走临时文件 + rename。
 - **外部手改配置文件不会热重载**（只在启动时加载）；运行中改请走设置窗口。
 
@@ -355,6 +356,7 @@ cargo fmt -- --check
 - **加一个 HUD 按钮**：`hud/buttons.rs` 加枚举变体 + `label_key/badge_key`（或 `#[strum]` 属性）+ `run()` 映射 Action → `hud/actions.rs` 加处理分支 → `locales/en.yml`、`zh-CN.yml` 加文案 → `README.md`/`README-zh.md` 的按钮表里补一行。
 - **加一个设置项**：`settings/config.rs` 的结构体字段 + `Default` + `sanitized()` 范围 + `set()` 的键路由 → `settings.slint` 加控件与回调 → `settings/mod.rs::fill()` 填值/文案 → `locales/*.yml` 标签 → README 配置表。
 - **加一种语言**：`locales/<locale>.yml` + `i18n::LANGUAGES` 注册（设置窗口自动列出）。
+- **加一个渐变配色方案**：`ui/theme.slint` 的 `ThemeScheme` 加变体 + `paper-color` 分支 → `src/theme.rs` 的 `ALL`/`id`/`name_key`/`index`/`next`（都是穷尽 match，漏了会编译报错）→ `locales/en.yml`、`locales/zh-CN.yml` 的 `theme.scheme.<id>` 显示名 → README 的配置说明。
 - **实现占位功能**（Keycast / Focus / Hide）：主要改 `hud/buttons.rs::run()` + `hud/actions.rs` + 对应模块（keycast 是一个与 HUD 同风格的 overlay 窗口，但不贴右边缘，见 `keycast/mod.rs` 注释）。
 - **改 HUD 尺寸/布局常量时同步的地方**：`ui/main.slint` 的 `button-height`/`glow-room`/`top-pad` 等 ↔ `hud/glow.rs` 的 `BUTTON_HEIGHT`/`GLOW_MARGIN`（遮罩必须和按钮对齐）↔ `ui/button.slint` 的 `glow-margin`；`hud/glow.rs` 的圆角/内坡常量只影响观感。
 - **改窗口动作**：在 `window/mod.rs` 的 `*_of_focused_window` 入口统一处理焦点归还与 `keep_on_top`；需要新建/还原状态时，按第 4 节"只撤销自己改的"来写。
