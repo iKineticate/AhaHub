@@ -95,11 +95,16 @@ fn main() -> Result<()> {
                 .first()
                 .and_then(|button| measured_widths.get(button.id.code()).copied())
                 .unwrap_or(200.0);
+            let sorted_widths: Vec<f32> = ordered
+                .iter()
+                .filter_map(|button| measured_widths.get(button.id.code()).copied())
+                .collect();
             drop(measured_widths);
             model.set_vec(new_rows);
             glow_model.set_vec(masks);
             if let Some(ui) = weak.upgrade() {
                 ui.set_widest_button(widest);
+                apply_click_through_region(&ui, &sorted_widths);
                 // The window just changed width: re-dock on the next frame
                 // instead of waiting for the 250 ms watchdog, so the column
                 // does not sit shifted while the entrance animation starts.
@@ -116,6 +121,29 @@ fn main() -> Result<()> {
                     }
                 });
             }
+        }
+    });
+
+    // Hovering a row grows it and slides the other rows away. Rebuild the
+    // region for the hovered row so the moving glow stays unclipped while the
+    // resting region stays tight (no hover slack). `-1` restores the rest
+    // shape.
+    ui.on_hover_index_changed({
+        let weak = ui.as_weak();
+        let defs = defs_rc.clone();
+        let measured_by_code = measured_by_code.clone();
+        move |_index| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let widths = {
+                let measured = measured_by_code.borrow();
+                measured_row_widths(&defs, &measured)
+            };
+            let Some(widths) = widths else {
+                return;
+            };
+            apply_click_through_region(&ui, &widths);
         }
     });
 
@@ -298,9 +326,14 @@ fn main() -> Result<()> {
                 if widths.len() >= defs_for_scale.len() {
                     let ordered = ordered_by_width(&defs_for_scale, &widths);
                     let masks = glow_masks(&ordered, &widths, scale);
+                    let sorted_widths: Vec<f32> = ordered
+                        .iter()
+                        .filter_map(|button| widths.get(button.id.code()).copied())
+                        .collect();
                     drop(widths);
                     glow_model_for_scale.set_vec(masks);
                     log::info!("glow masks rebuilt for scale factor {scale}");
+                    apply_click_through_region(&ui, &sorted_widths);
                 }
             }
             let Ok(hud_window) = slint_window::to_hwnd(&ui) else {
@@ -401,6 +434,48 @@ fn glow_masks(
             )
         })
         .collect()
+}
+
+/// Shapes the HUD window to the rows plus their glow halo: the buttons stay
+/// interactive while clicks on the empty parts of the window reach the
+/// windows below. `widths` are the measured logical row widths, widest first.
+/// The hovered row (if any) widens the region so the hover animation is not
+/// clipped; at rest the region is only the rows plus their glow halo.
+fn apply_click_through_region(ui: &MainWindow, widths: &[f32]) {
+    let Ok(hud_window) = slint_window::to_hwnd(ui) else {
+        return;
+    };
+    let layout = hud::region::RowLayout {
+        top: ui.get_row_top(),
+        height: ui.get_row_height(),
+        gap: ui.get_row_gap(),
+        right_inset: ui.get_row_right_inset(),
+        width_base: ui.get_row_width_base(),
+    };
+    let hover = usize::try_from(ui.get_hovered_index()).ok();
+    if let Err(e) = hud::region::apply(
+        hud_window,
+        widths,
+        layout,
+        hud::dpi_scale(hud_window),
+        hover,
+    ) {
+        log::error!("click-through region failed: {e}");
+    }
+}
+
+/// Sorted (widest-first) measured logical row widths, once every row reported.
+fn measured_row_widths(defs: &[hud::ButtonDef], widths: &HashMap<String, f32>) -> Option<Vec<f32>> {
+    if widths.len() < defs.len() {
+        return None;
+    }
+    let ordered = ordered_by_width(defs, widths);
+    Some(
+        ordered
+            .iter()
+            .filter_map(|button| widths.get(button.id.code()).copied())
+            .collect(),
+    )
 }
 
 /// Starts (or restarts) the timer that drives the flowing gradient. It reads

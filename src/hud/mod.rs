@@ -9,6 +9,7 @@
 pub mod actions;
 mod buttons;
 mod glow;
+pub mod region;
 mod rows;
 
 pub use buttons::{Action, ButtonDef, ButtonId, sorted_buttons};

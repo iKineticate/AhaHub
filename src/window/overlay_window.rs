@@ -5,17 +5,20 @@
 //! capture in release builds. Where each window *goes* is up to the window
 //! itself — the HUD docks to the right edge, the keycast window does not.
 
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use std::sync::Mutex;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongW, GetWindowRect, HWND_TOPMOST,
-    IsIconic, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+    CallWindowProcW, DefWindowProcW, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GWLP_WNDPROC, GetWindow,
+    GetWindowLongW, GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible, MA_NOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity,
+    SetWindowLongPtrW, SetWindowLongW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_MOUSEACTIVATE,
+    WNDPROC, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 
 /// Turns the window into a desktop overlay: no taskbar button, no Alt-Tab
@@ -49,6 +52,11 @@ pub fn make_overlay(window: HWND) -> Result<(), String> {
             style & !(WS_THICKFRAME.0 as i32 | WS_MAXIMIZEBOX.0 as i32),
         );
 
+        // A click must not activate the window: see `prevent_click_activation`.
+        if let Err(e) = prevent_click_activation(window) {
+            log::warn!("cannot make the window click-inactive: {e}");
+        }
+
         // Flush the style changes, keep it top-most, don't activate it.
         SetWindowPos(
             window,
@@ -79,6 +87,64 @@ pub fn make_overlay(window: HWND) -> Result<(), String> {
 
     log::info!("Overlay window properties applied (skip-taskbar, fixed size).");
     Ok(())
+}
+
+/// The window procedures that [`prevent_click_activation`] replaced, keyed by
+/// window handle.
+static PREVIOUS_WNDPROCS: Mutex<Vec<(isize, isize)>> = Mutex::new(Vec::new());
+
+/// Keeps a click on the window from activating it.
+///
+/// winit leaves `WM_MOUSEACTIVATE` to `DefWindowProc`, which activates the
+/// window on a click even with `WS_EX_NOACTIVATE`: the click makes it the
+/// thread's active window, and Windows then draws the window's caption (winit's
+/// frameless window still carries the caption styles in `GWL_STYLE`). Answering
+/// `MA_NOACTIVATE` keeps the mouse messages — the buttons still get their
+/// clicks — and skips the activation, so no caption appears.
+pub fn prevent_click_activation(window: HWND) -> Result<(), String> {
+    unsafe {
+        let previous = SetWindowLongPtrW(
+            window,
+            GWLP_WNDPROC,
+            window_proc as *const () as usize as isize,
+        );
+        if previous == 0 {
+            return Err("SetWindowLongPtrW(GWLP_WNDPROC) failed".into());
+        }
+        PREVIOUS_WNDPROCS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((window.0 as isize, previous));
+    }
+    Ok(())
+}
+
+/// Forwards to the window's previous procedure, except for `WM_MOUSEACTIVATE`.
+unsafe extern "system" fn window_proc(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    let previous = PREVIOUS_WNDPROCS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(handle, _)| *handle == window.0 as isize)
+        .map(|(_, previous)| *previous);
+    match previous {
+        Some(previous) => {
+            // SAFETY: the stored value is the procedure that was installed on
+            // this window before the subclass; it is called with the original
+            // arguments and signature.
+            let original: WNDPROC = unsafe { std::mem::transmute(previous) };
+            unsafe { CallWindowProcW(original, window, message, wparam, lparam) }
+        }
+        None => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
 }
 
 /// Keeps `window` on top: raises it back to the top of the topmost band when

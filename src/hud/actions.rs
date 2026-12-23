@@ -41,9 +41,11 @@ pub fn run(
             let next = crate::theme::next(global.get_scheme());
             global.set_scheme(next);
             config::update(|config| config.hud.scheme = crate::theme::id(next).into());
-            // The settings window follows `Theme.scheme` by itself; only its
-            // list marker has to move with the new scheme.
+            // The settings window has its own `Theme` global (Slint globals
+            // are per window): give it the new scheme too, and move its list
+            // marker.
             if let Some(settings) = settings_window.borrow().as_ref() {
+                settings.global::<Theme>().set_scheme(next);
                 settings.set_scheme_index(crate::theme::index(next));
             }
             log::info!("gradient scheme -> {}", crate::theme::display_name(next));

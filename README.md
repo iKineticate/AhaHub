@@ -47,6 +47,10 @@ The on-screen order is by measured width, so this list is not the visual order.
 
 Placeholders log an `[action]` line and do nothing else.
 
+The HUD window is shaped to the rows plus their glow: the empty parts of the
+window (the padding, the empty left side of short rows) let the mouse through
+to whatever is underneath, so only the buttons and their halo take clicks.
+
 ## Project layout
 
 ```
@@ -64,6 +68,7 @@ src/
 │  ├─ actions.rs        what a clicked button does (window actions, launcher)
 │  ├─ buttons.rs        button catalogue and action mapping
 │  ├─ glow.rs           per-row glow masks
+│  ├─ region.rs         window region: only the rows + glow halo take the mouse
 │  └─ rows.rs           button definition → row data
 ├─ keycast/             on-screen key window (placeholder)
 ├─ settings/            settings window

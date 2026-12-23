@@ -56,6 +56,9 @@ export component MainWindow inherits Window {
     property <image> no-glow;
     in property <float> flow-time: 0.0;
     in-out property <int> hovered-index: -1;
+    changed hovered-index => {
+        root.hover-index-changed(root.hovered-index);
+    }
     // Bumped from Rust after layout so every row reports its measured width.
     in property <int> measure-tick: 0;
     // Set from Rust after the initial sort: plays the staggered entrance.
@@ -64,10 +67,22 @@ export component MainWindow inherits Window {
     // first layout pass so Rust can position the window before it is shown.
     out property <length> startup-width: self.width;
     out property <length> startup-height: self.height;
+    // Row layout, readable from Rust so the HUD's click-through window region
+    // can mirror where the rows (and their glow halo) actually are.
+    out property <length> row-top: root.top-pad;
+    out property <length> row-height: root.button-height;
+    out property <length> row-gap: root.gap;
+    // Rows are right-aligned this far from the window's right edge.
+    out property <length> row-right-inset: root.right-margin + root.board-gap;
+    // The window width is `row-width-base + widest-button`.
+    out property <length> row-width-base: root.right-margin + root.board-gap + root.glow-room;
 
     callback button-clicked(code: string);
     // Forwarded from every row: code + its measured natural width.
     callback button-measured(code: string, width: length);
+    // Fired when the hovered row changes: the HUD's click-through region
+    // follows it, so the hover animation stays inside the region.
+    callback hover-index-changed(index: int);
 
 
     // Debounce the hover reset. Rows sit flush against each other, so moving

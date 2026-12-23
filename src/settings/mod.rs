@@ -26,8 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
 };
 
-use crate::SettingsWindow;
 use crate::i18n;
+use crate::{SettingsWindow, Theme};
 
 /// Where the "Built with" link on the About page points.
 const SLINT_URL: &str = "https://slint.dev";
@@ -233,6 +233,11 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window.set_scheme_index(crate::theme::index(crate::theme::resolve(
         &config.hud.scheme,
     )));
+    // Slint globals are per window, so the settings window has its own
+    // `Theme`; point it at the same scheme as the HUD so its accents follow it.
+    window
+        .global::<Theme>()
+        .set_scheme(crate::theme::resolve(&config.hud.scheme));
     window.set_theme_flow_fps(config.hud.flow_fps);
     window.set_theme_flow_speed((config.hud.flow_speed * 100.0).round() as i32);
     window.set_hud_screen_margin(config.hud.screen_margin);

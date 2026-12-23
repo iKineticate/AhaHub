@@ -1,0 +1,202 @@
+//! The HUD window's click-through region.
+//!
+//! The window is as large as the column plus its padding, so by default every
+//! pixel of it takes the mouse — including the pads and the empty left side of
+//! short rows. Giving the window the shape of the rows (plus their glow halo)
+//! keeps the buttons live while clicks on the empty parts reach the windows
+//! below.
+//!
+//! The halo has to be part of the region: a window region also clips drawing,
+//! so cutting at the row itself would slice the glow off at a hard edge. It
+//! is widened by `HOVER_REACH` so it covers the hover animation too: the
+//! hovered row grows and the other rows slide away (`button.slint`), and the
+//! region does not have to follow the pointer.
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION,
+};
+
+use super::glow::GLOW_MARGIN;
+
+/// Hover motion of the rows (`button.slint`): the hovered row grows, the others
+/// slide away from it. The region is rebuilt for the hovered row so the rest
+/// state stays tight (glow margin only) and the moving light stays unclipped.
+const HOVER_SPREAD: f32 = 12.0;
+/// `ease-out-back` carries a slide ~10 % past its target before settling.
+const HOVER_OVERSHOOT: f32 = 2.0;
+/// The hovered row grows this much, to the left (its right edge stays put).
+const HOVER_GROW: f32 = 6.0;
+
+/// The row layout the Slint window reports, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowLayout {
+    pub top: f32,
+    pub height: f32,
+    pub gap: f32,
+    /// Distance from the window's right edge to the rows' right edge.
+    pub right_inset: f32,
+    /// Window width minus the widest row (`right-margin + gap + glow-room`).
+    pub width_base: f32,
+}
+
+/// The region rectangles, in physical window-relative pixels: one per row,
+/// the row plus `GLOW_MARGIN` on every side. `widths` are the measured logical
+/// row widths, widest first — the order the rows are laid out in. `hover` is
+/// the hovered row while the hover animation plays: the rows above it slide
+/// up, the rows below slide down (plus the easing overshoot), and the hovered
+/// row grows to the left and its enlarged hit area reaches up and down. The
+/// resting box is always included, so the slide animation stays inside the
+/// region from start to finish.
+pub fn region_rects(
+    widths: &[f32],
+    layout: RowLayout,
+    scale: f32,
+    hover: Option<usize>,
+) -> Vec<(i32, i32, i32, i32)> {
+    if widths.is_empty() || scale <= 0.0 {
+        return Vec::new();
+    }
+    let window_width = layout.width_base + widths[0];
+    let halo = GLOW_MARGIN * scale;
+    widths
+        .iter()
+        .enumerate()
+        .map(|(index, width)| {
+            let left = window_width - layout.right_inset - width;
+            let top = layout.top + index as f32 * (layout.height + layout.gap);
+            let mut x0 = left;
+            let mut y0 = top;
+            let mut y1 = top + layout.height;
+            if let Some(hover) = hover {
+                if index < hover {
+                    y0 -= HOVER_SPREAD + HOVER_OVERSHOOT;
+                } else if index > hover {
+                    y1 += HOVER_SPREAD + HOVER_OVERSHOOT;
+                } else {
+                    // The row grows to the left and its hit area reaches
+                    // `HOVER_SPREAD` beyond it up and down.
+                    x0 -= HOVER_GROW;
+                    let reach = HOVER_GROW / 2.0 + HOVER_SPREAD;
+                    y0 -= reach;
+                    y1 += reach;
+                }
+            }
+            (
+                ((x0 * scale) - halo).max(0.0).round() as i32,
+                ((y0 * scale) - halo).max(0.0).round() as i32,
+                (((left + width) * scale) + halo).round() as i32,
+                ((y1 * scale) + halo).round() as i32,
+            )
+        })
+        .collect()
+}
+
+/// Shapes the HUD window to the rows plus their glow halo. An empty `widths`
+/// leaves the window untouched (before the first measurement there is nothing
+/// to shape yet). `hover` as for [`region_rects`].
+pub fn apply(
+    hud_window: HWND,
+    widths: &[f32],
+    layout: RowLayout,
+    scale: f32,
+    hover: Option<usize>,
+) -> Result<(), String> {
+    let rects = region_rects(widths, layout, scale, hover);
+    let Some(first) = rects.first() else {
+        return Ok(());
+    };
+    unsafe {
+        let region = CreateRectRgn(first.0, first.1, first.2, first.3);
+        for (x0, y0, x1, y1) in rects.iter().skip(1) {
+            let part = CreateRectRgn(*x0, *y0, *x1, *y1);
+            let _ = CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        // The system takes ownership of the region once it is set.
+        if SetWindowRgn(hud_window, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+            return Err("SetWindowRgn failed".into());
+        }
+        // Setting a region makes Windows treat the window as framed again:
+        // winit's frameless window (caption bits in the style, non-client area
+        // removed by WM_NCCALCSIZE) suddenly gets its standard caption back.
+        // Drop the caption bits and recalculate the frame. Only once: hovering
+        // rebuilds the region often and the style is already clean after this.
+        let style = GetWindowLongW(hud_window, GWL_STYLE);
+        if style & (WS_CAPTION.0 as i32 | WS_BORDER.0 as i32) != 0 {
+            SetWindowLongW(
+                hud_window,
+                GWL_STYLE,
+                style & !(WS_CAPTION.0 as i32 | WS_BORDER.0 as i32),
+            );
+            let _ = SetWindowPos(
+                hud_window,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED,
+            );
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout() -> RowLayout {
+        RowLayout {
+            top: 44.0,
+            height: 40.0,
+            gap: 0.0,
+            right_inset: 36.0,
+            width_base: 68.0,
+        }
+    }
+
+    #[test]
+    fn rows_plus_glow_are_the_region() {
+        // At rest the region is the row plus the 32px glow halo only.
+        // Window width = 68 + 181 = 249; the widest row starts at 32.
+        let rects = region_rects(&[181.0, 60.0], layout(), 1.0, None);
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[0], (0, 12, 245, 116));
+        // Second row: right-aligned (starts at 153), 60 wide.
+        assert_eq!(rects[1], (121, 52, 245, 156));
+    }
+
+    #[test]
+    fn scale_applies_to_every_coordinate() {
+        let rects = region_rects(&[181.0], layout(), 1.5, None);
+        assert_eq!(rects[0], (0, 18, 368, 174));
+    }
+
+    #[test]
+    fn hover_extends_the_region_in_the_moving_directions() {
+        // Hovering the second row: the first slides up (12 + 2 overshoot), the
+        // hovered row grows 6 to the left and its hit area reaches 12 up/down.
+        let rects = region_rects(&[181.0, 60.0], layout(), 1.0, Some(1));
+        assert_eq!(rects[0], (0, 0, 245, 116));
+        assert_eq!(rects[1], (115, 37, 245, 171));
+        // Hovering the top row: it grows and reaches down, the second slides
+        // down by 12 + 2. The right edge is glow only.
+        let rects = region_rects(&[181.0, 60.0], layout(), 1.0, Some(0));
+        assert_eq!(rects[0], (0, 0, 245, 131));
+        assert_eq!(rects[1], (121, 52, 245, 170));
+        assert_eq!(rects[1].2, 245);
+    }
+
+    #[test]
+    fn empty_input_or_scale_produces_no_region() {
+        assert!(region_rects(&[], layout(), 1.0, None).is_empty());
+        assert!(region_rects(&[100.0], layout(), 0.0, None).is_empty());
+    }
+}
