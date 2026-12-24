@@ -154,14 +154,13 @@ fn main() -> Result<()> {
 
     // Drive the flowing-gradient clock. The settings window can change both
     // the frame rate and the flow's speed; the timer picks both up live, and
-    // restarts itself with a new period when the frame rate changes.
+    // the interval is updated in place when the frame rate changes.
     let flow_timer = Rc::new(Timer::default());
-    let flow_interval_ms = Rc::new(Cell::new(0u64));
+    let flow_interval = Rc::new(Cell::new(Duration::ZERO));
     start_flow_timer(
         flow_timer.clone(),
         ui.as_weak(),
-        Instant::now(),
-        flow_interval_ms.clone(),
+        flow_interval.clone(),
         settings_window.clone(),
     );
 
@@ -260,6 +259,8 @@ fn main() -> Result<()> {
     let weak = ui.as_weak();
     let applied_scale_for_setup = applied_scale.clone();
     let attempts = Rc::new(Cell::new(0u32));
+    let reveal = Rc::new(Timer::default());
+    let reveal_for_setup = reveal.clone();
     let setup = Rc::new(Timer::default());
     let setup_for_callback = setup.clone();
     setup.start(TimerMode::Repeated, Duration::from_millis(8), move || {
@@ -292,6 +293,19 @@ fn main() -> Result<()> {
         // The HUD was activated when it was shown; the no-activate style is
         // applied now, so hand the focus back to whatever had it.
         window::focus::restore_foreground(focus_before_hud);
+        // Reveal the buttons with a staggered entrance once the HUD is really
+        // on screen (starting the timer before the window exists could let the
+        // entrance finish before the first frame is shown).
+        let weak_for_reveal = ui.as_weak();
+        reveal_for_setup.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(300),
+            move || {
+                if let Some(ui) = weak_for_reveal.upgrade() {
+                    ui.set_show_in(true);
+                }
+            },
+        );
     });
 
     // Bump `measure-tick` once the window is laid out so the rows report their
@@ -364,20 +378,6 @@ fn main() -> Result<()> {
             }
         }
     });
-
-    // After the sort has settled, reveal the buttons with a staggered,
-    // game-HUD-style entrance animation.
-    let weak = ui.as_weak();
-    let reveal = Timer::default();
-    reveal.start(
-        TimerMode::SingleShot,
-        Duration::from_millis(300),
-        move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.set_show_in(true);
-            }
-        },
-    );
 
     // A close request (WM_CLOSE from another process, Alt+F4 when it could be
     // activated) must not leave a target window click-through: hiding the main
@@ -491,31 +491,62 @@ fn measured_row_widths(defs: &[hud::ButtonDef], widths: &HashMap<String, f32>) -
     )
 }
 
-/// Starts (or restarts) the timer that drives the flowing gradient. It reads
-/// the settings on every tick, so a changed flow speed applies at once; a
-/// changed frame rate restarts the timer with the new period.
+/// The animation clock: accumulated animation seconds. The flow speed only
+/// scales time from that tick onwards, so changing it never jumps the phase
+/// (the old formula re-timed the whole past: `elapsed * speed`).
+///
+/// The clock wraps at `FLOW_WRAP` so the value handed to Slint (an `f32`)
+/// stays small and precise no matter how long the HUD runs. 2340 s is a common
+/// multiple of every flow-time period: the gradient (18 s), the board pulse
+/// (6.5 s), the glow breathing (360 / 38 s), the ripple source (9 s) and a
+/// ripple ring's life (4.5 s). The click ripple measures its age across the
+/// wrap (`flow-wrap` in `ui/button.slint`).
+const FLOW_WRAP: f64 = 2340.0;
+
+struct FlowClock {
+    last: Option<Instant>,
+    elapsed: f64,
+}
+
+impl FlowClock {
+    fn new() -> Self {
+        Self {
+            last: None,
+            elapsed: 0.0,
+        }
+    }
+
+    /// Advances to `now` at `speed` and returns the wrapped animation time.
+    fn advance(&mut self, now: Instant, speed: f64) -> f64 {
+        if let Some(last) = self.last.replace(now) {
+            let dt = now.saturating_duration_since(last).as_secs_f64();
+            self.elapsed = (self.elapsed + dt * speed) % FLOW_WRAP;
+        }
+        self.elapsed
+    }
+}
+
+/// Starts the timer that drives the flowing gradient. It reads the settings on
+/// every tick; a changed frame rate updates the timer's interval in place, and
+/// a changed flow speed only changes the clock's rate from then on.
 fn start_flow_timer(
     timer: Rc<Timer>,
     weak: slint::Weak<MainWindow>,
-    start: Instant,
-    interval_ms: Rc<Cell<u64>>,
+    interval: Rc<Cell<Duration>>,
     settings_window: Rc<RefCell<Option<SettingsWindow>>>,
 ) {
-    let interval = Duration::from_millis(settings::config::get().hud.flow_interval());
-    interval_ms.set(interval.as_millis() as u64);
+    let current = settings::config::get().hud.flow_interval();
+    interval.set(current);
+    let mut clock = FlowClock::new();
     let timer_for_callback = timer.clone();
-    timer.start(TimerMode::Repeated, interval, move || {
+    timer.start(TimerMode::Repeated, current, move || {
         let hud_settings = settings::config::get().hud;
-        if hud_settings.flow_interval() != interval_ms.get() {
-            start_flow_timer(
-                timer_for_callback.clone(),
-                weak.clone(),
-                start,
-                interval_ms.clone(),
-                settings_window.clone(),
-            );
+        let wanted = hud_settings.flow_interval();
+        if wanted != interval.get() {
+            interval.set(wanted);
+            timer_for_callback.set_interval(wanted);
         }
-        let flow_time = start.elapsed().as_secs_f32() * hud_settings.flow_speed as f32;
+        let flow_time = clock.advance(Instant::now(), hud_settings.flow_speed) as f32;
         if let Some(ui) = weak.upgrade() {
             ui.set_flow_time(flow_time);
         }
@@ -529,6 +560,37 @@ fn start_flow_timer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flow_clock_keeps_its_phase_when_the_speed_changes() {
+        let mut clock = FlowClock::new();
+        let t0 = Instant::now();
+        assert_eq!(clock.advance(t0, 1.0), 0.0);
+        let t1 = t0 + Duration::from_secs(10);
+        assert!((clock.advance(t1, 1.0) - 10.0).abs() < 1e-9);
+        // 5x from now on: the 10 s already elapsed stay 10 s, the next second
+        // adds 5 s of animation time.
+        let t2 = t1 + Duration::from_secs(1);
+        assert!((clock.advance(t2, 5.0) - 15.0).abs() < 1e-9);
+        // Changing the speed again only affects what comes after.
+        let t3 = t2 + Duration::from_secs(1);
+        assert!((clock.advance(t3, 0.5) - 15.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn flow_clock_wraps_at_the_common_period() {
+        let t0 = Instant::now();
+        let mut clock = FlowClock {
+            last: Some(t0),
+            elapsed: FLOW_WRAP - 0.1,
+        };
+        let t1 = t0 + Duration::from_millis(200);
+        assert!((clock.advance(t1, 1.0) - 0.1).abs() < 1e-9);
+        // The wrap keeps the clock continuous: the short step across the seam
+        // lands exactly at the start of the new cycle.
+        let t2 = t1 + Duration::from_millis(100);
+        assert!((clock.advance(t2, 1.0) - 0.2).abs() < 1e-9);
+    }
 
     #[test]
     fn buttons_are_ordered_by_measured_width() {

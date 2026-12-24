@@ -67,8 +67,9 @@ export component MainWindow inherits Window {
     // The source drifts from the top-left to the bottom-right (and back, eased)
     // while three staggered rings expand from it. Drawn over the buttons'
     // existing rendering, clipped to each row, no background of their own.
-    property <float> ripple-cycle: 9.0;
-    property <float> ripple-ease: (1.0 - Math.cos(root.flow-time / root.ripple-cycle * 360deg)) / 2.0;
+    // The flow clock wraps at this period (must match `FLOW_WRAP` in
+    // `src/main.rs`): the click ripple measures its age across the wrap.
+    property <float> flow-wrap: 2340.0;
     // Path of the ripple source: top-left -> bottom-right (the ring component
     // eases along it and keeps each ring at the point where it was born).
     property <length> ripple-x0: root.width * 0.16;
@@ -177,6 +178,7 @@ export component MainWindow inherits Window {
         show-in: root.show-in;
         glow-image: idx < root.glow-masks.length ? root.glow-masks[idx] : root.no-glow;
         flow-time: root.flow-time;
+        flow-wrap: root.flow-wrap;
         scheme: Theme.scheme;
         paper-width: root.paper-width;
         paper-height: root.paper-height;

@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::{LazyLock, RwLock};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -248,9 +249,12 @@ pub fn alpha_from_percent(percent: i32) -> u8 {
 }
 
 impl HudSettings {
-    /// How often the flow gradient redraws, in milliseconds.
-    pub fn flow_interval(&self) -> u64 {
-        (1000 / self.flow_fps.clamp(1, 120).max(1)) as u64
+    /// How often the flow gradient redraws. Nanosecond resolution, so a
+    /// setting of 30 fps really is 30 fps (whole-millisecond rounding turned
+    /// 1000/60 into 16 ms, i.e. 62.5 fps).
+    pub fn flow_interval(&self) -> Duration {
+        let fps = self.flow_fps.clamp(1, 120).max(1) as u64;
+        Duration::from_nanos(1_000_000_000 / fps)
     }
 }
 
@@ -320,6 +324,17 @@ fn save(config: &Config) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flow_interval_is_an_exact_frame_time() {
+        let mut hud = HudSettings::default();
+        hud.flow_fps = 30;
+        assert_eq!(hud.flow_interval(), Duration::from_nanos(33_333_333));
+        hud.flow_fps = 60;
+        assert_eq!(hud.flow_interval(), Duration::from_nanos(16_666_666));
+        hud.flow_fps = 120;
+        assert_eq!(hud.flow_interval(), Duration::from_nanos(8_333_333));
+    }
 
     #[test]
     fn sanitize_falls_back_to_defaults_for_non_finite_values() {

@@ -164,9 +164,9 @@ flowchart TD
 6. 构建按钮：`hud::sorted_buttons()`（按文本视觉宽度粗排）→ `hud::to_row` → `buttons` 模型；`glow-masks` 模型初始为空。
 7. 注册 `on_button_measured`：所有按钮回报宽度后按实测宽度降序排序、重建 `buttons` 与光晕遮罩、设置 `widest-button`，并在 **16 ms 后** `ensure_docked`（窗口宽度刚变化，右边缘要在同一帧对齐）。
 8. 创建设置窗口槽位 `Rc<RefCell<Option<SettingsWindow>>>`。
-9. 启动 flow 定时器（按配置 FPS 驱动 `flow-time`，FPS 变化时自重启）。
+9. 启动 flow 定时器（驱动 `flow-time`）：`FlowClock` 按“真实经过时间 × 当前速度”累计，改速度只影响之后的增速（不跳相位）；时钟在 `FLOW_WRAP = 2340 s` 处回绕（18 / 6.5 / 360÷38 / 9 / 4.5 的公倍数），传给 Slint 的 f32 始终较小；FPS 用 `Duration::from_nanos(1e9 / fps)` 精确设间隔，变化时 `Timer::set_interval` 原地改间隔，不重建回调、不丢时钟状态。
 10. 注册 `on_button_clicked`：`ButtonId::from_code` → `hud::actions::run`；`OpenSettings` 由 `main` 里的设置窗口生命周期处理（见下）。
-11. 单次定时器：`setup` 50 ms（`make_overlay`、`dock_right`、恢复焦点）、`measure` 150 ms（`measure-tick = 1` 触发测量）、`reveal` 300 ms（`show_in = true` 播放入场动画）；周期定时器 `redock` 250 ms（释放隐藏的设置窗口、scale 变化重建遮罩、`ensure_docked`、`keep_on_top`）。
+11. 定时器：`setup` 每 8 ms 轮询 `to_hwnd`（最多 60 次，拿到句柄立刻 `make_overlay`、设空区域、`dock_right`、恢复焦点，并在窗口真正出现后启动 300 ms 的 `reveal`（`show_in = true` 播放入场动画））；`measure` 150 ms（`measure-tick = 1` 触发测量）；周期定时器 `redock` 250 ms（释放隐藏的设置窗口、scale 变化重建遮罩、`ensure_docked`、`keep_on_top`）。入场期间按钮的 `TouchArea` 关闭（`enabled: enter-opacity >= 0.98`），不可见按钮不会响应点击。
 12. **启动预定位**：在 `ui.run()` 之前用 `ui.get_startup_width()/height()`（`main.slint` 暴露的布局绑定，首次布局前可读）和 `hud::primary_screen_size()` / `system_dpi_scale()` 算出物理坐标，`ui.window().set_position(PhysicalPosition)`。winit 创建窗口时直接按这个位置建，第一帧可见时就在右边，不再先在默认位置闪一下。
 13. 注册 `ui.window().on_close_requested`：HUD 收到关闭请求（外部 `WM_CLOSE` 等）时先 `window::release_overlay()` 再 `quit_event_loop()`（设置窗口还开着时事件循环不会自己结束，所以不能只依赖 `run()` 返回）。随后 `ui.run()?`（show + 事件循环），返回后再 `window::release_overlay()` 作最后兜底。
 

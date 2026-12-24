@@ -167,7 +167,11 @@ export component HoverButton inherits Rectangle {
     // A ring echoes outward for 0.55 s after a click. Driven by flow-time, so
     // no timer or state reset is needed: once it finishes it is simply hidden.
     property <float> ripple-start: -100.0;
-    property <float> ripple-t: Math.min(1.0, Math.max(0.0, (flow-time - ripple-start) / 0.55));
+    // Age of the click measured across the clock wrap: if the clock wrapped
+    // since the click, `flow-time - ripple-start` is negative and the full
+    // period has to be added back.
+    property <float> ripple-age: flow-time >= ripple-start ? flow-time - ripple-start : flow-time + root.flow-wrap - ripple-start;
+    property <float> ripple-t: Math.min(1.0, Math.max(0.0, root.ripple-age / 0.55));
 
     ripple := Rectangle {
         visible: ripple-t < 1.0;
@@ -333,7 +337,14 @@ export component HoverButton inherits Rectangle {
         visible: root.has-badge;
     }
 
+    // The flow clock wraps every `flow-wrap` seconds (must match `FLOW_WRAP`
+    // in `src/main.rs`), so the click ripple measures its age across that wrap.
+    in property <float> flow-wrap: 2340.0;
     area := TouchArea {
+        // Opacity does not stop hit-testing in Slint: gate the row on the
+        // entrance so a button that is still invisible (fading in) cannot be
+        // clicked.
+        enabled: root.enter-opacity >= 0.98;
         // Rows sit flush, so overlap the neighbours by a pixel (the seam must
         // belong to one row). While THIS row is the hovered one it also grows
         // its hit area by the spread amount: the other rows slide away and open
