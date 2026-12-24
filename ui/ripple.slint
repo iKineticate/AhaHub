@@ -1,0 +1,68 @@
+// Water-drop ripples. Each drop spawns a ring that keeps expanding from the
+// point where it was born while the source moves on, so a wake of rings trails
+// behind it. A ring is a stroked rounded rectangle built from three layers
+// (bright crest, mid glow, wide faint haze): the layered strokes give the
+// blurred band behind the crest without a texture or a blur pass. No
+// background; clipped per row over the buttons' own glow.
+
+component RippleRing inherits Rectangle {
+    in property <length> cx;
+    in property <length> cy;
+    in property <length> radius;
+    in property <length> thickness: 1.8px;
+    in property <color> tint;
+    in property <float> alpha: 1.0;
+
+    x: root.cx - root.radius;
+    y: root.cy - root.radius;
+    width: root.radius * 2;
+    height: root.radius * 2;
+    border-radius: root.radius;
+    border-width: root.thickness;
+    border-color: root.tint.transparentize(1.0 - root.alpha.clamp(0.0, 1.0));
+}
+
+export component Ripples inherits Rectangle {
+    in property <float> flow-time;
+    in property <color> tint;
+    in property <length> max-radius: 640px;
+    in property <float> life: 4.5;
+    in property <float> source-cycle: 9.0;
+    in property <length> source-x0;
+    in property <length> source-x1;
+    in property <length> source-y0;
+    in property <length> source-y1;
+
+    pure function phase(offset: float) -> float {
+        return Math.mod(root.flow-time / root.life + offset, 1.0);
+    }
+    pure function birth-ease(offset: float) -> float {
+        let born = root.flow-time - root.phase(offset) * root.life;
+        return (1.0 - Math.cos(born / root.source-cycle * 360deg)) * 0.5;
+    }
+    pure function ring-x(offset: float) -> length {
+        return root.source-x0 + (root.source-x1 - root.source-x0) * root.birth-ease(offset);
+    }
+    pure function ring-y(offset: float) -> length {
+        return root.source-y0 + (root.source-y1 - root.source-y0) * root.birth-ease(offset);
+    }
+    pure function ring-radius(offset: float) -> length {
+        return root.max-radius * root.phase(offset);
+    }
+    pure function ring-alpha(offset: float) -> float {
+        let p = root.phase(offset);
+        let q = 1.0 - p;
+        return Math.min(1.0, p / 0.05) * q * q;
+    }
+
+    // Each ring: bright crest, mid glow, wide faint haze.
+    RippleRing { cx: root.ring-x(0.0); cy: root.ring-y(0.0); radius: root.ring-radius(0.0); thickness: 12px; tint: root.tint; alpha: root.ring-alpha(0.0) * 0.14; }
+    RippleRing { cx: root.ring-x(0.0); cy: root.ring-y(0.0); radius: root.ring-radius(0.0); thickness: 5px; tint: root.tint; alpha: root.ring-alpha(0.0) * 0.38; }
+    RippleRing { cx: root.ring-x(0.0); cy: root.ring-y(0.0); radius: root.ring-radius(0.0); thickness: 1.8px; tint: root.tint; alpha: root.ring-alpha(0.0); }
+    RippleRing { cx: root.ring-x(0.333); cy: root.ring-y(0.333); radius: root.ring-radius(0.333); thickness: 12px; tint: root.tint; alpha: root.ring-alpha(0.333) * 0.14; }
+    RippleRing { cx: root.ring-x(0.333); cy: root.ring-y(0.333); radius: root.ring-radius(0.333); thickness: 5px; tint: root.tint; alpha: root.ring-alpha(0.333) * 0.38; }
+    RippleRing { cx: root.ring-x(0.333); cy: root.ring-y(0.333); radius: root.ring-radius(0.333); thickness: 1.8px; tint: root.tint; alpha: root.ring-alpha(0.333); }
+    RippleRing { cx: root.ring-x(0.667); cy: root.ring-y(0.667); radius: root.ring-radius(0.667); thickness: 12px; tint: root.tint; alpha: root.ring-alpha(0.667) * 0.14; }
+    RippleRing { cx: root.ring-x(0.667); cy: root.ring-y(0.667); radius: root.ring-radius(0.667); thickness: 5px; tint: root.tint; alpha: root.ring-alpha(0.667) * 0.38; }
+    RippleRing { cx: root.ring-x(0.667); cy: root.ring-y(0.667); radius: root.ring-radius(0.667); thickness: 1.8px; tint: root.tint; alpha: root.ring-alpha(0.667); }
+}

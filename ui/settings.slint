@@ -45,6 +45,51 @@ component SettingRow {
     min-height: 34px;
 }
 
+// One "label + switch" row (used for the ripple animation toggle).
+component ToggleRow {
+    in property <string> label;
+    in property <bool> checked;
+    in property <color> accent;
+    callback toggled(value: bool);
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            min-width: 44px;
+            max-width: 44px;
+            min-height: 24px;
+            max-height: 24px;
+            border-radius: 12px;
+            background: root.checked ? root.accent : Palette.background;
+            border-width: 1px;
+            border-color: root.checked ? root.accent : Palette.foreground.transparentize(0.6);
+
+            Rectangle {
+                x: root.checked ? parent.width - self.width - 3px : 3px;
+                y: 3px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.checked ? #ffffff : Palette.foreground.transparentize(0.4);
+                animate x {
+                    duration: 150ms;
+                    easing: ease-out;
+                }
+            }
+            TouchArea {
+                clicked => { root.toggled(!root.checked); }
+            }
+        }
+    }
+    min-height: 34px;
+}
 // One entry in the left navigation column.
 component NavItem {
     in property <string> label;
@@ -254,6 +299,7 @@ export component SettingsWindow inherits Window {
     // one is `scheme-index`.
     in property <[string]> scheme-names: [];
     in property <int> scheme-index: 0;
+    in property <string> ripple-label: "Water ripple animation";
     in property <[string]> hud-labels: ["Distance from right edge (logical px)"];
     in property <string> language-hint: "Applies immediately: the HUD button labels and this window switch to the selected language.";
     in property <string> app-name: "AhaHub";
@@ -289,6 +335,8 @@ export component SettingsWindow inherits Window {
     in-out property <int> theme-flow-fps;
     in-out property <int> theme-flow-speed;
     in-out property <int> hud-screen-margin;
+    // 0 = off, 1 = on; written as hud.ripple.
+    in-out property <int> hud-ripple: 0;
 
     // `name` is the dotted config key (e.g. "border.thickness").
     callback setting-changed(name: string, value: int);
@@ -541,7 +589,15 @@ export component SettingsWindow inherits Window {
                                     root.setting-changed("hud.flow_speed", v);
                                 }
                             }
-
+                            ToggleRow {
+                                label: root.ripple-label;
+                                checked: root.hud-ripple == 1;
+                                accent: root.accent;
+                                toggled(value) => {
+                                    root.hud-ripple = value ? 1 : 0;
+                                    root.setting-changed("hud.ripple", value ? 1 : 0);
+                                }
+                            }
                             Rectangle {
                                 min-height: 1px;
                                 max-height: 1px;

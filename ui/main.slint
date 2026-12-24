@@ -55,6 +55,34 @@ export component MainWindow inherits Window {
     in property <[image]> glow-masks;
     property <image> no-glow;
     in property <float> flow-time: 0.0;
+    // Water-ripple animation switch (default off).
+    in property <bool> ripple-enabled: false;
+    // ---- light trails (SVG-style stroke light lines) ----
+    // Thin S-curved lines whose colour follows the flowing theme; a bright
+    // dash head travels along each curve with a wider, lower-alpha halo tail
+    // behind it, and the whole line drifts slowly sideways. No background is
+    // painted: the buttons' own glow and text are the backdrop, and the
+    // window region clips the lines like it clips everything else.
+    // ---- water-drop ripples ----
+    // The source drifts from the top-left to the bottom-right (and back, eased)
+    // while three staggered rings expand from it. Drawn over the buttons'
+    // existing rendering, clipped to each row, no background of their own.
+    property <float> ripple-cycle: 9.0;
+    property <float> ripple-ease: (1.0 - Math.cos(root.flow-time / root.ripple-cycle * 360deg)) / 2.0;
+    // Path of the ripple source: top-left -> bottom-right (the ring component
+    // eases along it and keeps each ring at the point where it was born).
+    property <length> ripple-x0: root.width * 0.16;
+    property <length> ripple-x1: root.width * 0.84;
+    property <length> ripple-y0: root.top-pad
+        + (root.buttons.length * root.button-height + Math.max(0, root.buttons.length - 1) * root.gap) * 0.10;
+    property <length> ripple-y1: root.top-pad
+        + (root.buttons.length * root.button-height + Math.max(0, root.buttons.length - 1) * root.gap) * 0.90;
+    property <color> ripple-color: Theme.paper-color(
+        (root.ripple-x0 + root.ripple-x1) / (2 * root.width),
+        (root.ripple-y0 + root.ripple-y1) / (2 * root.height),
+        root.flow-time,
+        Theme.scheme
+    ).mix(#ffffff, 0.55);
     in-out property <int> hovered-index: -1;
     changed hovered-index => {
         root.hover-index-changed(root.hovered-index);
@@ -152,6 +180,12 @@ export component MainWindow inherits Window {
         scheme: Theme.scheme;
         paper-width: root.paper-width;
         paper-height: root.paper-height;
+        ripple-enabled: root.ripple-enabled;
+        ripple-color: root.ripple-color;
+        ripple-x0: root.ripple-x0;
+        ripple-x1: root.ripple-x1;
+        ripple-y0: root.ripple-y0;
+        ripple-y1: root.ripple-y1;
 
         // Right-aligned against the board; the pop-out grow keeps the right
         // edge flush because x depends on self.width.
@@ -175,5 +209,6 @@ export component MainWindow inherits Window {
             root.button-measured(code, width);
         }
     }
+
 }
 

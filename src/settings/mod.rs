@@ -198,6 +198,7 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
         tr("settings.theme.flow-speed"),
     ]));
     window.set_hud_labels(strings(vec![tr("settings.hud.margin")]));
+    window.set_ripple_label(tr("settings.hud.ripple"));
     window.set_language_hint(tr("settings.language.hint"));
 
     window.set_app_name("AhaHub".into());
@@ -241,5 +242,6 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window.set_theme_flow_fps(config.hud.flow_fps);
     window.set_theme_flow_speed((config.hud.flow_speed * 100.0).round() as i32);
     window.set_hud_screen_margin(config.hud.screen_margin);
+    window.set_hud_ripple(i32::from(config.hud.ripple));
     window.set_language(i18n::language_index(&config.language));
 }

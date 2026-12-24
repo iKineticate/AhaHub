@@ -1,4 +1,5 @@
 import { Theme, ThemeScheme } from "theme.slint";
+import { Ripples } from "ripple.slint";
 
 // A single glowing row for the overlay hub.
 //
@@ -103,6 +104,13 @@ export component HoverButton inherits Rectangle {
     // flowing gradient: soft, rectangular, and never a solid body.
     in property <image> glow-image;
     in property <length> glow-margin: 32px;
+    // Water ripples: painted above the glow and below the text, clipped to the row.
+    in property <bool> ripple-enabled: false;
+    in property <color> ripple-color: transparent;
+    in property <length> ripple-x0: 0px;
+    in property <length> ripple-x1: 0px;
+    in property <length> ripple-y0: 0px;
+    in property <length> ripple-y1: 0px;
 
     property <float> glow-gain: (0.90 + 0.05 * Math.sin(flow-time * 38deg + index * 47deg))
         * (hovered ? 1.2 : 1.0);
@@ -132,6 +140,27 @@ export component HoverButton inherits Rectangle {
             Theme.paper-color-alpha(guc, gvc, flow-time, root.glow-gain, root.scheme) 50%,
             Theme.paper-color-alpha(gu1, gv1, flow-time, root.glow-gain, root.scheme) 100%
         );
+    }
+
+    trail-clip := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        border-radius: 6px;
+
+        Ripples {
+            visible: root.ripple-enabled;
+            x: -root.x;
+            y: -root.y;
+            flow-time: root.flow-time;
+            tint: root.ripple-color;
+            source-x0: root.ripple-x0;
+            source-x1: root.ripple-x1;
+            source-y0: root.ripple-y0;
+            source-y1: root.ripple-y1;
+        }
     }
 
     // ---- click ripple ----

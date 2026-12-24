@@ -360,7 +360,7 @@ cargo test                # 24 个单元测试（纯逻辑，不启动 UI）
 cargo fmt -- --check
 ```
 
-- `build.rs`：`embed_resource` 编译 `assets/ahahub.exe.manifest.rc`（图标、清单、版本信息）+ `slint_build::compile("ui/main.slint")`（settings/theme/button 都从 main.slint 导入，一起编译）。
+- `build.rs`：`embed_resource` 编译 `assets/ahahub.exe.manifest.rc`（图标、清单、版本信息）+ `slint_build::compile("ui/main.slint")`（settings/theme/button 都从 main.slint 导入，一起编译）。 Slint 代码生成按文件 mtime 决定是否重跑：用备份恢复 `.slint`（mtime 变旧）或用不会改 mtime 的工具改文件时，cargo 可能不重新生成，跑的还是旧生成代码——`Get-ChildItem ui -Filter *.slint | % { $_.LastWriteTime = Get-Date }` 后重编（或 `cargo clean -p ahahub`）即可。
 - release 配置：`lto = "fat"`、`codegen-units = 1`、`opt-level = "z"`、`panic = "abort"`、`strip = true`。
 - `SLINT_STYLE=fluent-light`（或 `fluent-dark`）在编译时切换 Slint 基础控件风格，用来在没有系统主题的环境里验证浅色/深色；改完记得用默认环境重新编译。
 - 测试范围与边界：

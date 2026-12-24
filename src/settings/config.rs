@@ -81,6 +81,8 @@ pub struct HudSettings {
     pub screen_margin: i32,
     /// Selected gradient colour scheme, by its stable id (see `crate::theme`).
     pub scheme: String,
+    /// Water-ripple animation over the HUD buttons (off by default).
+    pub ripple: bool,
 }
 
 impl Default for HudSettings {
@@ -90,6 +92,7 @@ impl Default for HudSettings {
             flow_speed: 1.0,
             screen_margin: 16,
             scheme: crate::theme::id(crate::theme::DEFAULT).into(),
+            ripple: false,
         }
     }
 }
@@ -230,6 +233,7 @@ pub fn set(name: &str, value: i32) -> Config {
             "window.overlay_opacity" => config.window.overlay_opacity = value,
             "hud.flow_fps" => config.hud.flow_fps = value,
             "hud.flow_speed" => config.hud.flow_speed = float / 100.0,
+            "hud.ripple" => config.hud.ripple = value != 0,
             "hud.screen_margin" => config.hud.screen_margin = value,
             // The settings window's scheme list reports the list index.
             "hud.scheme" => config.hud.scheme = crate::theme::id_at(value).into(),
