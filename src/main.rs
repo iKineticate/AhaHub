@@ -252,36 +252,47 @@ fn main() -> Result<()> {
     // window moved to a monitor with another DPI or the display scaling changed.
     let applied_scale = Rc::new(Cell::new(ui.window().scale_factor()));
 
-    // The native window only exists after the event loop has started, so defer
-    // the raw-handle work (restyle + dock) to a single-shot timer.
+    // The native window only exists after the event loop has started. Resolve
+    // the handle as early as possible and retry briefly (Slint can need a frame
+    // or two before the handle exists): until the caption is cleared and clicks
+    // are made non-activating the HUD can show its native frame or take the
+    // focus. Then dock it.
     let weak = ui.as_weak();
     let applied_scale_for_setup = applied_scale.clone();
-    let setup = Timer::default();
-    setup.start(
-        TimerMode::SingleShot,
-        Duration::from_millis(50),
-        move || {
-            if let Some(ui) = weak.upgrade() {
-                applied_scale_for_setup.set(ui.window().scale_factor());
-                match slint_window::to_hwnd(&ui) {
-                    Ok(hud_window) => {
-                        if let Err(e) = window::make_overlay(hud_window) {
-                            log::error!("overlay initialize failed: {e}");
-                        }
-                        if let Err(e) =
-                            hud::dock_right(hud_window, settings::config::get().hud.screen_margin)
-                        {
-                            log::error!("overlay dock failed: {e}");
-                        }
-                    }
-                    Err(e) => log::error!("cannot resolve the HUD window handle: {e}"),
-                }
-                // The HUD was activated when it was shown; the no-activate style
-                // is applied now, so hand the focus back to whatever had it.
-                window::focus::restore_foreground(focus_before_hud);
+    let attempts = Rc::new(Cell::new(0u32));
+    let setup = Rc::new(Timer::default());
+    let setup_for_callback = setup.clone();
+    setup.start(TimerMode::Repeated, Duration::from_millis(8), move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let Ok(hud_window) = slint_window::to_hwnd(&ui) else {
+            // The handle is not ready yet; try again on the next tick for a
+            // short while instead of giving up after one fixed delay.
+            let tried = attempts.get() + 1;
+            attempts.set(tried);
+            if tried >= 60 {
+                log::error!("cannot resolve the HUD window handle after {tried} attempts");
+                setup_for_callback.stop();
             }
-        },
-    );
+            return;
+        };
+        setup_for_callback.stop();
+        applied_scale_for_setup.set(ui.window().scale_factor());
+        if let Err(e) = window::make_overlay(hud_window) {
+            log::error!("overlay initialize failed: {e}");
+        }
+        // Until the buttons report their widths there is no shape to give the
+        // window: an empty region makes the HUD click-through (and blank)
+        // instead of letting the full rectangle swallow clicks.
+        apply_click_through_region(&ui, &[]);
+        if let Err(e) = hud::dock_right(hud_window, settings::config::get().hud.screen_margin) {
+            log::error!("overlay dock failed: {e}");
+        }
+        // The HUD was activated when it was shown; the no-activate style is
+        // applied now, so hand the focus back to whatever had it.
+        window::focus::restore_foreground(focus_before_hud);
+    });
 
     // Bump `measure-tick` once the window is laid out so the rows report their
     // widths — that drives the sort above.

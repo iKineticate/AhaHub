@@ -11,17 +11,19 @@
 //! is widened by `HOVER_REACH` so it covers the hover animation too: the
 //! hovered row grows and the other rows slide away (`button.slint`), and the
 //! region does not have to follow the pointer.
+//!
+//! Each row box is a rounded rectangle whose corner radius is the glow's outer
+//! corner (`CORNER_RADIUS + GLOW_MARGIN`), so the transparent corners of the
+//! halo box do not take the mouse either. An empty row list gives the window
+//! an empty region until the first widths are measured: before that there is no
+//! shape to give it, and the whole window must not swallow clicks.
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_BORDER, WS_CAPTION,
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_ERROR, RGN_OR, SetWindowRgn,
 };
 
-use super::glow::GLOW_MARGIN;
+use super::glow::{CORNER_RADIUS, GLOW_MARGIN};
 
 /// Hover motion of the rows (`button.slint`): the hovered row grows, the others
 /// slide away from it. The region is rebuilt for the hovered row so the rest
@@ -96,9 +98,16 @@ pub fn region_rects(
         .collect()
 }
 
-/// Shapes the HUD window to the rows plus their glow halo. An empty `widths`
-/// leaves the window untouched (before the first measurement there is nothing
-/// to shape yet). `hover` as for [`region_rects`].
+/// Corner diameter of the rounded region row boxes, in physical pixels: the
+/// glow's core radius plus its halo margin, doubled for `CreateRoundRectRgn`.
+fn corner_diameter(scale: f32) -> i32 {
+    ((CORNER_RADIUS + GLOW_MARGIN) * 2.0 * scale).round() as i32
+}
+
+/// Shapes the HUD window to the rows (rounded by the glow's outer corner) plus
+/// their glow halo. An empty `widths` gives the window an empty region, so
+/// nothing draws and no clicks are taken until the first widths are measured.
+/// `hover` as for [`region_rects`].
 pub fn apply(
     hud_window: HWND,
     widths: &[f32],
@@ -107,42 +116,35 @@ pub fn apply(
     hover: Option<usize>,
 ) -> Result<(), String> {
     let rects = region_rects(widths, layout, scale, hover);
-    let Some(first) = rects.first() else {
-        return Ok(());
-    };
+    let corner = corner_diameter(scale);
     unsafe {
-        let region = CreateRectRgn(first.0, first.1, first.2, first.3);
+        let region = if let Some((x0, y0, x1, y1)) = rects.first() {
+            CreateRoundRectRgn(*x0, *y0, *x1, *y1, corner, corner)
+        } else {
+            // Nothing measured yet: an empty region keeps the window from
+            // taking clicks (and from drawing) until the real shape is known.
+            CreateRectRgn(0, 0, 0, 0)
+        };
+        if region.is_invalid() {
+            return Err("cannot create the window region".into());
+        }
         for (x0, y0, x1, y1) in rects.iter().skip(1) {
-            let part = CreateRectRgn(*x0, *y0, *x1, *y1);
-            let _ = CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let part = CreateRoundRectRgn(*x0, *y0, *x1, *y1, corner, corner);
+            if part.is_invalid() {
+                let _ = DeleteObject(region.into());
+                return Err("cannot create a row region".into());
+            }
+            if CombineRgn(Some(region), Some(region), Some(part), RGN_OR) == RGN_ERROR {
+                let _ = DeleteObject(part.into());
+                let _ = DeleteObject(region.into());
+                return Err("cannot combine the window region".into());
+            }
             let _ = DeleteObject(part.into());
         }
         // The system takes ownership of the region once it is set.
         if SetWindowRgn(hud_window, Some(region), true) == 0 {
             let _ = DeleteObject(region.into());
             return Err("SetWindowRgn failed".into());
-        }
-        // Setting a region makes Windows treat the window as framed again:
-        // winit's frameless window (caption bits in the style, non-client area
-        // removed by WM_NCCALCSIZE) suddenly gets its standard caption back.
-        // Drop the caption bits and recalculate the frame. Only once: hovering
-        // rebuilds the region often and the style is already clean after this.
-        let style = GetWindowLongW(hud_window, GWL_STYLE);
-        if style & (WS_CAPTION.0 as i32 | WS_BORDER.0 as i32) != 0 {
-            SetWindowLongW(
-                hud_window,
-                GWL_STYLE,
-                style & !(WS_CAPTION.0 as i32 | WS_BORDER.0 as i32),
-            );
-            let _ = SetWindowPos(
-                hud_window,
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED,
-            );
         }
     }
     Ok(())
@@ -198,5 +200,13 @@ mod tests {
     fn empty_input_or_scale_produces_no_region() {
         assert!(region_rects(&[], layout(), 1.0, None).is_empty());
         assert!(region_rects(&[100.0], layout(), 0.0, None).is_empty());
+    }
+
+    #[test]
+    fn region_corners_follow_the_glow_outline() {
+        // Outer corner radius = CORNER_RADIUS + GLOW_MARGIN = 46 logical px;
+        // CreateRoundRectRgn takes the corner diameter, scaled by the DPI.
+        assert_eq!(corner_diameter(1.0), 92);
+        assert_eq!(corner_diameter(1.5), 138);
     }
 }

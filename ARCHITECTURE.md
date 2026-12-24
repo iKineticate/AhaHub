@@ -337,13 +337,15 @@ flowchart TD
 
 ### 11. HUD 空白区鼠标穿透（窗口区域）
 
-- HUD 窗口和整列一样大（含上下 44px 留白、窄行左侧的空白），默认整块都接收鼠标。`hud::region` 用 **`SetWindowRgn`** 把窗口形状设为“每行按钮矩形 + `GLOW_MARGIN`（32 逻辑像素光晕）”的并集：区域外的点击由系统交给下面任意进程的窗口，按钮（连同光晕）照常响应。
+- HUD 窗口和整列一样大（含上下 44px 留白、窄行左侧的空白），默认整块都接收鼠标。`hud::region` 用 **`SetWindowRgn`** 把窗口形状设为“每行按钮 + `GLOW_MARGIN`（32 逻辑像素光晕）”的并集：区域外的点击由系统交给下面任意进程的窗口，按钮（连同光晕）照常响应。每行是**圆角矩形**，外圆角取光晕外圆角 `CORNER_RADIUS + GLOW_MARGIN`（14 + 32 = 46 逻辑像素，`CreateRoundRectRgn` 的角直径 92×scale），所以光晕矩形四角那些透明像素也不再挡鼠标。
 - 光晕必须算进区域：窗口区域**同时裁剪绘制**，只按按钮矩形设置会把光晕切出硬边（实测会切掉文字/光晕）。静止时区域就到这里（32px），**不含任何 hover 余量**。
+- 首次测量前窗口没有可用的形状：`make_overlay()` 之后立刻给窗口设一个**空区域**（既不绘制也不挡鼠标），首次测量完成后的真实区域会替换它；GD region 创建/合并失败都会记录并放弃（不再把 NULL 区域交给 `SetWindowRgn`）。
 - **hover 时按悬停行重建**：悬停行向左长 6px、命中区上下各扩 12px；其余行上下滑开 12px（`ease-out-back` 过冲约 10% ≈ 2px）。`main.slint` 的 `changed hovered-index` 通过 `hover-index-changed` 回调通知 Rust，`region::apply` 按当前悬停行重算：上方行向上、下方行向下各扩 12 + 2，悬停行向左扩 6、上下扩 6/2 + 12，静止矩形始终保留（滑动动画全程在区域内）；`hovered-index = -1` 时恢复静止形状。所以静止时区域最小，只有悬停那一瞬间才变大。
 - 区域坐标是**窗口相对**的物理像素，不是屏幕坐标（传屏幕坐标会把整个窗口裁空）。矩形来自 `main.slint` 暴露的 `row-top / row-height / row-gap / row-right-inset / row-width-base` 和实测行宽（最宽在前），Rust 不重复布局常量。
 - 重建时机：首次测量+排序完成（`button_measured` 排序回调）、语言切换（重建行 → 重新测量 → 同一个回调）、DPI/缩放变化（`redock` 定时器的 scale 分支）、hover 行变化（`hover-index-changed` 回调）与 `redock` 兜底。`row-width-base` 让窗口宽度变化不必等窗口真正 resize 就能算出按钮位置。
-- 冒烟验证（临时脚本）：空白处点击落到下层其它进程窗口、按钮照常触发动作、清掉区域后恢复；`GetWindowRgn` 为 `COMPLEXREGION`，静止包围盒 `(0,18)–(368,894)`、悬停 Settings 时 `(0,0)–(368,915)`）；hover 时顶部光晕不再被切。
-- **设区域会“变出”标题栏**：winit 的无边框窗口在样式里仍留着 `WS_CAPTION`（靠 `WM_NCCALCSIZE` 去掉非客户区），`SetWindowRgn` 触发帧重算后系统又把标题栏画出来（客户区大小不变，所以测 rect 看不出来）。`region::apply()` 设完区域后，如果样式里还有 `WS_CAPTION | WS_BORDER` 就去掉并 `SetWindowPos(SWP_FRAMECHANGED)`（只 `SWP_FRAMECHANGED` 不够）；样式清干净后不再重复。
+- 冒烟验证（临时脚本）：空白处点击落到下层其它进程窗口、按钮照常触发动作、清掉区域后恢复；`GetWindowRgn` 为 `COMPLEXREGION`，静止包围盒约 `(0,18)–(368,894)`、悬停 Settings 时约 `(0,0)–(368,915)`；圆角区域下 Region 四角的透明像素 `PtInRegion` 为 false；hover 时顶部光晕不再被切。
+- **标题栏样式由 `make_overlay()` 负责**：winit 的无边框窗口在样式里仍留着 `WS_CAPTION | WS_BORDER`（靠 `WM_NCCALCSIZE` 去掉非客户区），激活或帧重算都可能把标题栏画出来。`make_overlay()` 在第一次 `SetWindowPos(SWP_FRAMECHANGED)` **之前**清掉 `WS_CAPTION | WS_BORDER | WS_THICKFRAME | WS_MAXIMIZEBOX`，并用 `GetWindowLongW` 读回校验（失败记录错误）；`region::apply()` 只构建并设置区域，不再碰窗口样式。
+- **初始化尽量早**：`main.rs` 的 setup 不再固定等 50ms，而是每 8ms 轮询一次 `to_hwnd`（最多 60 次），拿到 HWND 立刻 `make_overlay()`（`WS_EX_NOACTIVATE` + `WM_MOUSEACTIVATE` 子类化 + 清样式 + `SWP_FRAMECHANGED` + `TOPMOST`）、`apply_click_through_region(&ui, &[])` 设空区域、再 `dock_right`，最后 `focus::restore_foreground`。
 - **点击按钮/空白区又会“变出”标题栏**：winit 没有处理 `WM_MOUSEACTIVATE`，点击时 `DefWindowProc` 默认激活窗口（即使有 `WS_EX_NOACTIVATE`，实测点击后该窗口成了线程的活动窗口），Windows 随即在 `WM_NCACTIVATE` 时把标题栏画出来。`overlay_window::prevent_click_activation()` 在 `make_overlay()` 里子类化 HUD 窗口的 `WndProc`（其余消息用 `CallWindowProcW` 转发给 winit 原来的过程），对 `WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE`：鼠标消息照常送到（按钮可点），不再激活窗口，标题栏也就不回来。
 ### 12. 主题配色 Global 是按窗口的
 

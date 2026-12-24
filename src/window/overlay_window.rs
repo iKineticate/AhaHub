@@ -18,7 +18,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongW, GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible, MA_NOACTIVATE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowLongW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_MOUSEACTIVATE,
-    WNDPROC, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+    WNDPROC, WS_BORDER, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 
 /// Turns the window into a desktop overlay: no taskbar button, no Alt-Tab
@@ -44,13 +45,21 @@ pub fn make_overlay(window: HWND) -> Result<(), String> {
                 | WS_EX_NOACTIVATE.0 as i32,
         );
 
-        // Plain styles: no resize frame, no maximize box.
+        // Plain styles: no caption, no resize frame, no maximize box. winit's
+        // frameless window still carries WS_CAPTION | WS_BORDER (the frame is
+        // removed in WM_NCCALCSIZE), so any frame recalculation or activation
+        // brings the standard caption back. Clear them here, before the
+        // SWP_FRAMECHANGED below, and verify the style actually took.
+        let frame_mask = WS_CAPTION.0 as i32
+            | WS_BORDER.0 as i32
+            | WS_THICKFRAME.0 as i32
+            | WS_MAXIMIZEBOX.0 as i32;
         let style = GetWindowLongW(window, GWL_STYLE);
-        SetWindowLongW(
-            window,
-            GWL_STYLE,
-            style & !(WS_THICKFRAME.0 as i32 | WS_MAXIMIZEBOX.0 as i32),
-        );
+        SetWindowLongW(window, GWL_STYLE, style & !frame_mask);
+        let actual_style = GetWindowLongW(window, GWL_STYLE);
+        if actual_style & frame_mask != 0 {
+            log::error!("native window frame styles did not clear (style {actual_style:#010X})");
+        }
 
         // A click must not activate the window: see `prevent_click_activation`.
         if let Err(e) = prevent_click_activation(window) {

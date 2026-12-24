@@ -15,7 +15,9 @@ pub const GLOW_MARGIN: f32 = 32.0;
 pub const BUTTON_HEIGHT: f32 = 40.0;
 
 /// Corner radius of the glow's core (logical px). Larger = rounder, less "rectangle".
-const CORNER_RADIUS: f32 = 14.0;
+/// Shared with the window region, which rounds its corners by
+/// `CORNER_RADIUS + GLOW_MARGIN` so it matches the glow's outline.
+pub const CORNER_RADIUS: f32 = 14.0;
 /// Distance over which the core brightens from the edge toward the centre
 /// (logical px).
 const INNER_RAMP: f32 = 24.0;
