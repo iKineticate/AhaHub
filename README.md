@@ -55,7 +55,7 @@ to whatever is underneath, so only the buttons and their halo take clicks.
 
 ```
 src/
-├─ main.rs              app wiring: UI setup, timers, click dispatch
+├─ main.rs              app wiring: UI setup, callback wiring, click dispatch
 ├─ slint_window.rs      Slint window → HWND
 ├─ launcher/            opening external programs (terminal / Explorer / Task Manager / Remote Desktop)
 ├─ i18n.rs              language list and the rust-i18n glue (English by default)
@@ -67,8 +67,10 @@ src/
 │  ├─ mod.rs            docking to the right edge
 │  ├─ actions.rs        what a clicked button does (window actions, launcher)
 │  ├─ buttons.rs        button catalogue and action mapping
+│  ├─ flow.rs           animation clocks and gradient/fluid timers
 │  ├─ glow.rs           per-row glow masks
 │  ├─ region.rs         window region: only the rows + glow halo take the mouse
+│  ├─ wiring.rs         Slint layout → width sorting, glow masks and window region
 │  └─ rows.rs           button definition → row data
 ├─ keycast/             on-screen key window (placeholder)
 ├─ settings/            settings window
@@ -122,7 +124,7 @@ The **Settings** row opens a settings window. Its left side is a navigation colu
 | Remote Desktop | Whether the Remote Desktop row connects to the last saved computer automatically (off: only open the connection window) |
 | Terminal | Which terminal the Terminal row opens: Automatic (Windows Terminal first), the terminals installed on this computer, or the system console |
 | Language | Interface language (English / 简体中文), applies immediately |
-| Hub | Three sub-sections: Theme (gradient scheme + noise style), Flow (frame rate/speed), Layout (HUD distance from the right edge) |
+| Hub | Three sub-sections: Theme (background material, gradient scheme/noise style, live gradient preview strip), Flow (gradient/fluid frame rate, speed), Layout (HUD distance from the right edge) |
 | About | Application name, description, version, MIT license, author, plus links to the repository (AhaHub) and Slint |
 
 Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml`; missing keys fall back to the defaults, so the file can also be edited by hand (out-of-range values are clamped).
@@ -141,10 +143,12 @@ Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml
 | window | `transparency_low` | 50 | second Transparent step (%) |
 | window | `overlay_opacity` | 80 | overlay window opacity (%) |
 | hud | `flow_fps` | 30 | frames per second of the flowing gradient (1–120) |
+| hud | `fluid_fps` | 10 | frames per second of the Gilded fluid texture (1–30), independent of `flow_fps` |
 | hud | `flow_speed` | 1.0 | flow speed multiplier (0.1–5.0) |
 | hud | `screen_margin` | 16 | distance from the right screen edge (logical px, scaled by the HUD window's DPI) |
 | hud | `scheme` | `aurora` | gradient scheme id: `aurora`, `candy`, `rosy-celestial`, `prism`, `pulse` (chosen on the Hub page of the settings; old numeric values are migrated on load) |
-| hud | `noise_style` | `liquid` | noise style of the flowing gradient: `none`, `liquid` (liquid flow), `aurora` (soft light veils), `grain` (tiled fine grain overlay), `marble` (swirl), `wind` (wind over grass: directional gust waves with turbulence); the old boolean `gradient_noise` is migrated on load (`false` → `none`, `true` → `liquid`) |
+| hud | `material` | `gradient` | background material: `gradient` (flowing Slint gradient with the selected scheme and noise style) or `gilded` (CPU-rendered per-pixel jade/gold fluid at a configurable frame rate (`fluid_fps`, default 10), with its own built-in 7-color gradient); a legacy `noise_style = "gilded"` is migrated to `material = "gilded"` on load |
+| hud | `noise_style` | `liquid` | noise style of the flowing gradient (used when `material = "gradient"`): `none`, `liquid` (liquid flow), `aurora` (soft light veils), `grain` (tiled fine grain overlay), `marble` (swirl), `wind` (wind over grass: directional gust waves with turbulence); the old boolean `gradient_noise` is migrated on load (`false` → `none`, `true` → `liquid`) |
 | hud | `remote_auto_connect` | `true` | Remote Desktop row connects to the most recently saved computer (the last `mstsc` entry); `false` only opens the connection window |
 | hud | `terminal` | `auto` | Terminal row: `auto`, `wt`, `alacritty`, `rio`, `warp`, `hyper`, `wezterm`, `tabby`, `terminus`, `conemu`, `cmder`, `mobaxterm`, `gitbash`, `system`; `auto` and an uninstalled choice fall back to Windows Terminal → installed third-party terminal → system console |
 

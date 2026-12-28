@@ -55,6 +55,10 @@ export component MainWindow inherits Window {
     in property <[image]> glow-masks;
     // Tiled black/white film-grain texture (Settings: Hub → Noise style → Fine grain).
     in property <image> grain-image;
+    // Whole-window per-pixel jade/gold fluid texture (Settings: Hub → Noise
+    // style → Gilded jade fluid). It already contains the row glow alphas, so
+    // the board and per-row glow quads are hidden while it is shown.
+    in property <image> fluid-image;
     property <image> no-glow;
     in property <float> flow-time: 0.0;
     // ---- light trails (SVG-style stroke light lines) ----
@@ -115,10 +119,22 @@ export component MainWindow inherits Window {
     property <length> paper-width: root.width;
     property <length> paper-height: root.height;
 
+    // The CPU-rendered fluid is the whole background of the Gilded style:
+    // 2-D swirls, gold veins and the glow silhouette in one texture.
+    if Theme.gilded : Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        source: root.fluid-image;
+        image-fit: fill;
+    }
+
     // Vertical backing board. It spans exactly the buttons' total height and is
     // tinted by the same flowing gradient, with an energy pulse traveling down
     // it (clipped to the board).
     board := Rectangle {
+        visible: !Theme.gilded;
         x: root.board-right - root.board-width;
         y: root.top-pad;
         width: root.board-width;

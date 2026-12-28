@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod fluid;
 mod grain;
 mod hud;
 mod i18n;
@@ -14,7 +15,7 @@ mod window;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Result;
 use slint::{ComponentHandle, Image, Timer, TimerMode, VecModel};
@@ -43,6 +44,8 @@ fn main() -> Result<()> {
         .set_noise_style(theme::noise_style_index(
             &settings::config::get().hud.noise_style,
         ));
+    ui.global::<Theme>()
+        .set_gilded(settings::config::get().hud.material == "gilded");
     ui.set_grain_image(grain::make_image());
 
     // Build the button model. The initial order is a rough guess; the real
@@ -91,10 +94,10 @@ fn main() -> Result<()> {
                 .map(|ui| ui.window().scale_factor())
                 .unwrap_or(1.0);
             let measured_widths = measured_by_code.borrow();
-            let ordered = ordered_by_width(&defs, &measured_widths);
+            let ordered = hud::wiring::ordered_by_width(&defs, &measured_widths);
             let new_rows: Vec<ButtonData> =
                 ordered.iter().map(|button| hud::to_row(button)).collect();
-            let masks = glow_masks(&ordered, &measured_widths, scale);
+            let masks = hud::wiring::glow_masks(&ordered, &measured_widths, scale);
             let widest = ordered
                 .first()
                 .and_then(|button| measured_widths.get(button.id.code()).copied())
@@ -108,7 +111,7 @@ fn main() -> Result<()> {
             glow_model.set_vec(masks);
             if let Some(ui) = weak.upgrade() {
                 ui.set_widest_button(widest);
-                apply_click_through_region(&ui, &sorted_widths);
+                hud::wiring::apply_click_through_region(&ui, &sorted_widths);
                 // The window just changed width: re-dock on the next frame
                 // instead of waiting for the 250 ms watchdog, so the column
                 // does not sit shifted while the entrance animation starts.
@@ -148,12 +151,12 @@ fn main() -> Result<()> {
             };
             let widths = {
                 let measured = measured_by_code.borrow();
-                measured_row_widths(&defs, &measured)
+                hud::wiring::measured_row_widths(&defs, &measured)
             };
             let Some(widths) = widths else {
                 return;
             };
-            apply_click_through_region_transition(&ui, &widths);
+            hud::wiring::apply_click_through_region_transition(&ui, &widths);
             // Restart on every change: a quick row-to-row move keeps the
             // generous shape until the last slide has finished.
             let weak = ui.as_weak();
@@ -165,10 +168,10 @@ fn main() -> Result<()> {
                 };
                 let widths = {
                     let measured = measured_by_code.borrow();
-                    measured_row_widths(&defs, &measured)
+                    hud::wiring::measured_row_widths(&defs, &measured)
                 };
                 if let Some(widths) = widths {
-                    apply_click_through_region(&ui, &widths);
+                    hud::wiring::apply_click_through_region(&ui, &widths);
                 }
             });
         }
@@ -189,11 +192,23 @@ fn main() -> Result<()> {
     // the interval is updated in place when the frame rate changes.
     let flow_timer = Rc::new(Timer::default());
     let flow_interval = Rc::new(Cell::new(Duration::ZERO));
-    start_flow_timer(
+    hud::flow::start_flow_timer(
         flow_timer.clone(),
         ui.as_weak(),
         flow_interval.clone(),
         settings_window.clone(),
+        flow_settings.clone(),
+    );
+
+    // The gilded fluid is a per-pixel texture, so it runs on its own timer
+    // (`hud.fluid_fps`, default 10, separate from the gradient's `hud.flow_fps`)
+    // instead of riding the 24-120 Hz gradient clock.
+    let fluid_timer = Rc::new(Timer::default());
+    hud::flow::start_fluid_timer(
+        fluid_timer.clone(),
+        ui.as_weak(),
+        defs_rc.clone(),
+        measured_by_code.clone(),
         flow_settings.clone(),
     );
 
@@ -254,6 +269,8 @@ fn main() -> Result<()> {
                             .set_scheme(theme::resolve(&config.hud.scheme));
                         ui.global::<Theme>()
                             .set_noise_style(theme::noise_style_index(&config.hud.noise_style));
+                        ui.global::<Theme>()
+                            .set_gilded(config.hud.material == "gilded");
                         if let Ok(hud_window) = slint_window::to_hwnd(&ui) {
                             if let Err(e) = hud::ensure_docked(hud_window, config.hud.screen_margin)
                             {
@@ -323,7 +340,7 @@ fn main() -> Result<()> {
         // Until the buttons report their widths there is no shape to give the
         // window: an empty region makes the HUD click-through (and blank)
         // instead of letting the full rectangle swallow clicks.
-        apply_click_through_region(&ui, &[]);
+        hud::wiring::apply_click_through_region(&ui, &[]);
         if let Err(e) = hud::dock_right(hud_window, settings::config::get().hud.screen_margin) {
             log::error!("overlay dock failed: {e}");
         }
@@ -388,8 +405,8 @@ fn main() -> Result<()> {
                 applied_scale_for_poll.set(scale);
                 let widths = measured_for_scale.borrow();
                 if widths.len() >= defs_for_scale.len() {
-                    let ordered = ordered_by_width(&defs_for_scale, &widths);
-                    let masks = glow_masks(&ordered, &widths, scale);
+                    let ordered = hud::wiring::ordered_by_width(&defs_for_scale, &widths);
+                    let masks = hud::wiring::glow_masks(&ordered, &widths, scale);
                     let sorted_widths: Vec<f32> = ordered
                         .iter()
                         .filter_map(|button| widths.get(button.id.code()).copied())
@@ -397,7 +414,7 @@ fn main() -> Result<()> {
                     drop(widths);
                     glow_model_for_scale.set_vec(masks);
                     log::info!("glow masks rebuilt for scale factor {scale}");
-                    apply_click_through_region(&ui, &sorted_widths);
+                    hud::wiring::apply_click_through_region(&ui, &sorted_widths);
                 }
             }
             let Ok(hud_window) = slint_window::to_hwnd(&ui) else {
@@ -449,229 +466,4 @@ fn main() -> Result<()> {
     // closes the HUD window): never leave a window click-through and unreachable.
     window::release_overlay();
     Ok(())
-}
-
-/// Buttons ordered by their measured (logical) widths, widest first — the
-/// order the HUD rows and their glow masks are shown in.
-fn ordered_by_width<'a>(
-    defs: &'a [hud::ButtonDef],
-    widths: &HashMap<String, f32>,
-) -> Vec<&'a hud::ButtonDef> {
-    let mut ordered: Vec<&hud::ButtonDef> = defs.iter().collect();
-    ordered.sort_by(|a, b| {
-        let width_a = widths.get(a.id.code()).copied().unwrap_or(0.0);
-        let width_b = widths.get(b.id.code()).copied().unwrap_or(0.0);
-        width_b
-            .partial_cmp(&width_a)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    ordered
-}
-
-/// Glow masks for `ordered`, generated at the window's physical resolution
-/// (`scale`) while the UI displays them at their logical size.
-fn glow_masks(
-    ordered: &[&hud::ButtonDef],
-    widths: &HashMap<String, f32>,
-    scale: f32,
-) -> Vec<Image> {
-    ordered
-        .iter()
-        .map(|button| {
-            hud::make_glow_mask(
-                widths.get(button.id.code()).copied().unwrap_or(120.0),
-                scale,
-            )
-        })
-        .collect()
-}
-
-/// Shapes the HUD window to the rows plus their glow halo: the buttons stay
-/// interactive while clicks on the empty parts of the window reach the
-/// windows below. `widths` are the measured logical row widths, widest first.
-/// The hovered row (if any) widens the region so the hover animation is not
-/// clipped; at rest the region is only the rows plus their glow halo.
-fn apply_click_through_region(ui: &MainWindow, widths: &[f32]) {
-    let Ok(hud_window) = slint_window::to_hwnd(ui) else {
-        return;
-    };
-    let layout = region_layout(ui);
-    let hover = usize::try_from(ui.get_hovered_index()).ok();
-    if let Err(e) = hud::region::apply(
-        hud_window,
-        widths,
-        layout,
-        hud::dpi_scale(hud_window),
-        hover,
-    ) {
-        log::error!("click-through region failed: {e}");
-    }
-}
-
-/// The window region while a hover transition is playing: every row gets the
-/// full slide range, so a row that is still at its old offset keeps its glow
-/// halo inside the region. The exact shape is restored by the settle timer in
-/// the hover callback.
-fn apply_click_through_region_transition(ui: &MainWindow, widths: &[f32]) {
-    let Ok(hud_window) = slint_window::to_hwnd(ui) else {
-        return;
-    };
-    if let Err(e) = hud::region::apply_transition(
-        hud_window,
-        widths,
-        region_layout(ui),
-        hud::dpi_scale(hud_window),
-    ) {
-        log::error!("click-through region (transition) failed: {e}");
-    }
-}
-
-/// The row layout the Slint window reports, in logical pixels.
-fn region_layout(ui: &MainWindow) -> hud::region::RowLayout {
-    hud::region::RowLayout {
-        top: ui.get_row_top(),
-        height: ui.get_row_height(),
-        gap: ui.get_row_gap(),
-        right_inset: ui.get_row_right_inset(),
-        width_base: ui.get_row_width_base(),
-    }
-}
-
-/// Sorted (widest-first) measured logical row widths, once every row reported.
-fn measured_row_widths(defs: &[hud::ButtonDef], widths: &HashMap<String, f32>) -> Option<Vec<f32>> {
-    if widths.len() < defs.len() {
-        return None;
-    }
-    let ordered = ordered_by_width(defs, widths);
-    Some(
-        ordered
-            .iter()
-            .filter_map(|button| widths.get(button.id.code()).copied())
-            .collect(),
-    )
-}
-
-/// The animation clock: accumulated animation seconds. The flow speed only
-/// scales time from that tick onwards, so changing it never jumps the phase
-/// (the old formula re-timed the whole past: `elapsed * speed`).
-///
-/// The clock wraps at `FLOW_WRAP` so the value handed to Slint (an `f32`)
-/// stays small and precise no matter how long the HUD runs. 2340 s is a common
-/// multiple of every flow-time period: the gradient (18 s), the board pulse
-/// (6.5 s) and the glow breathing (360 / 38 s). The click ripple measures its
-/// age across the wrap (`flow-wrap` in `ui/button.slint`).
-const FLOW_WRAP: f64 = 2340.0;
-
-struct FlowClock {
-    last: Option<Instant>,
-    elapsed: f64,
-}
-
-impl FlowClock {
-    fn new() -> Self {
-        Self {
-            last: None,
-            elapsed: 0.0,
-        }
-    }
-
-    /// Advances to `now` at `speed` and returns the wrapped animation time.
-    fn advance(&mut self, now: Instant, speed: f64) -> f64 {
-        if let Some(last) = self.last.replace(now) {
-            let dt = now.saturating_duration_since(last).as_secs_f64();
-            self.elapsed = (self.elapsed + dt * speed) % FLOW_WRAP;
-        }
-        self.elapsed
-    }
-}
-
-/// Starts the timer that drives the flowing gradient. It reads the settings on
-/// every tick; a changed frame rate updates the timer's interval in place, and
-/// a changed flow speed only changes the clock's rate from then on.
-fn start_flow_timer(
-    timer: Rc<Timer>,
-    weak: slint::Weak<MainWindow>,
-    interval: Rc<Cell<Duration>>,
-    settings_window: Rc<RefCell<Option<SettingsWindow>>>,
-    flow_settings: Rc<RefCell<settings::config::HudSettings>>,
-) {
-    let current = flow_settings.borrow().flow_interval();
-    interval.set(current);
-    let mut clock = FlowClock::new();
-    let timer_for_callback = timer.clone();
-    timer.start(TimerMode::Repeated, current, move || {
-        let (wanted, speed) = {
-            let hud_settings = flow_settings.borrow();
-            (hud_settings.flow_interval(), hud_settings.flow_speed)
-        };
-        if wanted != interval.get() {
-            interval.set(wanted);
-            timer_for_callback.set_interval(wanted);
-        }
-        let flow_time = clock.advance(Instant::now(), speed) as f32;
-        if let Some(ui) = weak.upgrade() {
-            ui.set_flow_time(flow_time);
-        }
-        // Keep the settings window's theme accent flowing too, while it is open.
-        if let Some(settings) = settings_window.borrow().as_ref() {
-            settings.set_flow_time(flow_time);
-        }
-    });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn flow_clock_keeps_its_phase_when_the_speed_changes() {
-        let mut clock = FlowClock::new();
-        let t0 = Instant::now();
-        assert_eq!(clock.advance(t0, 1.0), 0.0);
-        let t1 = t0 + Duration::from_secs(10);
-        assert!((clock.advance(t1, 1.0) - 10.0).abs() < 1e-9);
-        // 5x from now on: the 10 s already elapsed stay 10 s, the next second
-        // adds 5 s of animation time.
-        let t2 = t1 + Duration::from_secs(1);
-        assert!((clock.advance(t2, 5.0) - 15.0).abs() < 1e-9);
-        // Changing the speed again only affects what comes after.
-        let t3 = t2 + Duration::from_secs(1);
-        assert!((clock.advance(t3, 0.5) - 15.5).abs() < 1e-9);
-    }
-
-    #[test]
-    fn flow_clock_wraps_at_the_common_period() {
-        let t0 = Instant::now();
-        let mut clock = FlowClock {
-            last: Some(t0),
-            elapsed: FLOW_WRAP - 0.1,
-        };
-        let t1 = t0 + Duration::from_millis(200);
-        assert!((clock.advance(t1, 1.0) - 0.1).abs() < 1e-9);
-        // The wrap keeps the clock continuous: the short step across the seam
-        // lands exactly at the start of the new cycle.
-        let t2 = t1 + Duration::from_millis(100);
-        assert!((clock.advance(t2, 1.0) - 0.2).abs() < 1e-9);
-    }
-
-    #[test]
-    fn buttons_are_ordered_by_measured_width() {
-        let defs: Vec<hud::ButtonDef> = hud::ButtonId::all()
-            .map(|id| hud::ButtonDef { id })
-            .collect();
-        let mut widths = HashMap::new();
-        widths.insert(hud::ButtonId::Terminal.code().to_string(), 80.0);
-        widths.insert(hud::ButtonId::Exit.code().to_string(), 150.0);
-
-        let ordered = ordered_by_width(&defs, &widths);
-        assert_eq!(ordered.len(), defs.len());
-        assert_eq!(ordered[0].id, hud::ButtonId::Exit);
-        assert_eq!(ordered[1].id, hud::ButtonId::Terminal);
-        // Unmeasured buttons (width 0) sort after the measured ones.
-        assert!(
-            ordered[2..]
-                .iter()
-                .all(|button| !widths.contains_key(button.id.code()))
-        );
-    }
 }

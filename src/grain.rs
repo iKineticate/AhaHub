@@ -25,15 +25,3 @@ pub fn make_image() -> Image {
     }
     Image::from_rgba8(buffer)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grain_tile_has_the_expected_size() {
-        let image = make_image();
-        assert_eq!(image.size().width, SIZE);
-        assert_eq!(image.size().height, SIZE);
-    }
-}

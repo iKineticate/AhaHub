@@ -27,25 +27,28 @@ ahahub/
 │  └─ zh-CN.yml                简体中文
 ├─ ui/
 │  ├─ main.slint               HUD 窗口：布局、按钮模型、测量、入场
-│  ├─ button.slint             HoverButton 行组件：光晕、标签、徽标、悬停、入场动画
+ │  ├─ button.slint             HoverButton 行组件：光晕、标签、徽标、悬停、入场动画
 │  ├─ settings.slint           设置窗口：导航、各设置页、About
 │  └─ theme.slint              OKLCH 渐变引擎 + 5 套配色（Theme global）
 └─ src/
-   ├─ main.rs                  初始化、接线、定时器、启动预定位、run
+   ├─ main.rs                  启动编排、回调接线、启动预定位、run
    ├─ slint_window.rs          Slint 窗口 → HWND（唯一入口）
    ├─ i18n.rs                  语言表与 rust-i18n 封装
    ├─ grain.rs                 细颗粒噪声贴图（Grain 风格）
+   ├─ fluid.rs                 逐像素翡翠鎏金流体纹理（Gilded 风格，CPU 生成）
 ├─ launcher/                 启动外部程序 / 打开 URL（mod.rs、terminal.rs、remote_desktop.rs）
    ├─ app/
    │  ├─ mod.rs                claim_single_instance（互斥量与 UIAccess 的顺序）
    │  ├─ single_instance.rs    全局互斥量
    │  └─ uiaccess.rs           Winlogon 令牌 → UIAccess → 以新令牌重启自身
-   ├─ hud/                     HUD 的数据与定位
+   ├─ hud/                     HUD 的数据、布局与动画
    │  ├─ mod.rs                停靠、DPI、屏幕尺寸
    │  ├─ buttons.rs            ButtonId、Action、label/badge 翻译、run() 映射
    │  ├─ rows.rs               ButtonDef → Slint 行数据
+   │  ├─ flow.rs               动画时钟：flow 定时器 + 可配置帧率的流体定时器
    │  ├─ glow.rs               光晕遮罩（按物理分辨率生成）
    │  ├─ region.rs             窗口区域：仅按钮 + 光晕余量可命中（空白处鼠标穿透）
+   │  ├─ wiring.rs             Slint 行布局 → 宽度排序、光晕遮罩、窗口区域
    │  └─ actions.rs            点击后的动作执行（窗口操作、启动器）
    ├─ settings/
    │  ├─ mod.rs                设置窗口：创建、填充、回调、激活
@@ -81,8 +84,8 @@ mindmap
       settings.slint 设置窗口
       theme.slint OKLCH 渐变
     Rust 代码
-      main.rs 初始化与接线
-      hud 按钮模型 光晕 定位 动作
+      main.rs 启动编排与回调接线
+      hud 按钮模型 光晕 定位 动作 定时器
       window Win32 窗口操作
       settings 设置窗口与配置
       app 单实例与 UIAccess
@@ -109,8 +112,8 @@ AhaHub
 │  ├─ settings.slint   设置窗口（导航 + 9 个页面 + 小组件）
 │  └─ theme.slint      OKLCH 渐变引擎 + 5 套配色
 ├─ Rust
-│  ├─ main.rs          初始化、接线、定时器、预定位、run
-│  ├─ hud             （buttons / rows / glow / actions / mod：定位）
+│  ├─ main.rs          启动编排、回调接线、预定位、run
+│  ├─ hud             （buttons / rows / glow / region / actions / flow / wiring / mod：定位）
 │  ├─ window          （目标窗口操作 + 边框）
 │  ├─ settings        （窗口 + config）
 │  ├─ app             （单实例 + UIAccess）
@@ -129,10 +132,14 @@ AhaHub
 
 ```mermaid
 flowchart TD
-    main["main.rs<br/>初始化 + 定时器 + run()"] --> app["app<br/>单实例 / UIAccess 重启"]
+    main["main.rs<br/>启动编排 + 回调接线 + run()"] --> app["app<br/>单实例 / UIAccess 重启"]
     main --> cfg[("config.rs<br/>LazyLock RwLock Config")]
     main --> ui["Slint MainWindow (HUD)"]
     main --> sv["settings 控制器<br/>（main 内的设置窗口生命周期）"]
+    main --> flow["hud::flow<br/>FlowClock + 渐变/流体定时器"]
+    flow --> ui
+    main --> wiring["hud::wiring<br/>宽度排序 / 光晕 / 窗口区域"]
+    wiring --> ui
     ui -->|"on_button_clicked(code)"| actions["hud::actions::run"]
     actions -->|"主题 / 启动器 / Quit"| theme["Theme global / launcher / quit_event_loop"]
     actions --> win["window::*<br/>面向焦点窗口的操作"]
@@ -165,7 +172,7 @@ flowchart TD
 6. 构建按钮：`hud::sorted_buttons()`（按文本视觉宽度粗排）→ `hud::to_row` → `buttons` 模型；`glow-masks` 模型初始为空。
 7. 注册 `on_button_measured`：所有按钮回报宽度后按实测宽度降序排序、重建 `buttons` 与光晕遮罩、设置 `widest-button`，并在 **16 ms 后** `ensure_docked`（窗口宽度刚变化，右边缘要在同一帧对齐）。
 8. 创建设置窗口槽位 `Rc<RefCell<Option<SettingsWindow>>>`。
-9. 启动 flow 定时器（驱动 `flow-time`）：`FlowClock` 按“真实经过时间 × 当前速度”累计，改速度只影响之后的增速（不跳相位）；时钟在 `FLOW_WRAP = 2340 s` 处回绕（18 / 6.5 / 360÷38 / 9 / 4.5 的公倍数），传给 Slint 的 f32 始终较小；FPS 用 `Duration::from_nanos(1e9 / fps)` 精确设间隔，变化时 `Timer::set_interval` 原地改间隔，不重建回调、不丢时钟状态。计时器只读取缓存的 `HudSettings`（设置窗口变更回调里刷新），不再每 tick 克隆整个 `Config`。
+9. 启动背景动画定时器：`hud::flow::start_flow_timer` 驱动 `flow-time`（`FlowClock` 按“真实经过时间 × 当前速度”累计，改速度只影响之后的增速、不跳相位；在 `FLOW_WRAP = 2340 s` 处回绕，传给 Slint 的 f32 始终较小；FPS 用 `Duration::from_nanos(1e9 / fps)` 精确设间隔，变化时 `Timer::set_interval` 原地改间隔，不重建回调、不丢时钟状态）。`hud::flow::start_fluid_timer` 另起一个按 `hud.fluid_fps`（默认 10、1–30）触发的定时器生成 Gilded 流体纹理。两个计时器只读取缓存的 `HudSettings`（设置窗口变更回调里刷新），不再每 tick 克隆整个 `Config`。
 10. 注册 `on_button_clicked`：`ButtonId::from_code` → `hud::actions::run`；`OpenSettings` 由 `main` 里的设置窗口生命周期处理（见下）。
 11. 定时器：`setup` 每 8 ms 轮询 `to_hwnd`（最多 60 次，拿到句柄立刻 `make_overlay`、设空区域、`dock_right`、恢复焦点，并在窗口真正出现后启动 300 ms 的 `reveal`（`show_in = true` 播放入场动画））；`measure` 150 ms（`measure-tick = 1` 触发测量）；周期定时器 `redock` 250 ms（释放隐藏的设置窗口、scale 变化重建遮罩、`ensure_docked`、`keep_on_top`）。入场期间按钮的 `TouchArea` 关闭（`enabled: enter-opacity >= 0.98`），不可见按钮不会响应点击。
 12. **启动预定位**：在 `ui.run()` 之前用 `ui.get_startup_width()/height()`（`main.slint` 暴露的布局绑定，首次布局前可读）和 `hud::primary_screen_size()` / `system_dpi_scale()` 算出物理坐标，`ui.window().set_position(PhysicalPosition)`。winit 创建窗口时直接按这个位置建，第一帧可见时就在右边，不再先在默认位置闪一下。
@@ -355,13 +362,16 @@ flowchart TD
 - Slint 的 `global`（`Theme`）**每个窗口一份**（生成的代码里每个窗口根组件各建一个 `SharedGlobals`），所以 HUD 的 `ui.global::<Theme>().set_scheme(...)` 不会自动带给设置窗口。设置窗口的 accent / 标题渐变同样读 `Theme.scheme`，必须显式同步：
   - `settings::fill()` 里按配置设置设置窗口的 `Theme.scheme`（打开、重置、设置变更、语言切换都会走它）；
 - 在设置窗口里选方案：`setting-changed("hud.scheme", i)` → `fill()`（设置窗口）→ `on_changed`（HUD）。
-  - Hub 页主题区还有「噪音风格」列表（`hud.noise_style`，默认 `liquid`）：`none` / `liquid`（液体流动）/ `aurora`（极光光幕）/ `grain`（细颗粒）/ `marble`（大理石流纹）/ `wind`（草浪风：方向性阵风波 + 湍流相位扰动）；列表顺序与 `theme::NOISE_STYLES` 一致，`main.rs` 启动和 `on_changed` 里按索引写入 HUD 的 `Theme.noise-style`（0..4）。样式 1 / 2 / 4 / 5 使用 13-stop 渐变，每个 stop 调 `Theme.warped-paper-color*`（`ui/theme.slint`：Liquid = 2 层 value-noise 低频相位位移；Aurora = 平滑正弦相位位移 + 白色光幕；Marble = 嵌套 fbm 相位扭曲；Wind = 方向性行波（沿 u/v 推进）+ 2 层 fbm 湍流相位扰动 + 波峰白色高光；噪声插值为 quintic，时间漂移周期 45 s / 60 s，都能整除 2340 s 回绕）；`none` 与 `grain` 用原来的 3-stop 渐变。`grain` 额外把 `src/grain.rs` 生成的一枚 96×96 黑白颗粒贴图（`MainWindow.grain-image` → `HoverButton`，`horizontal-tiling` / `vertical-tiling: repeat`，不透明度 0.09）平铺在每行上。旧配置里的布尔 `gradient_noise` 由 `config.rs::migrate_legacy_noise` 迁移（false → none，true → liquid）。设置窗口自己的 accent 不是 `warped-*`，不受影响。换配色/换风格会重算渐变，无需重启。
+  - Hub 页主题区先选「背景材质」列表（`hud.material`，默认 `gradient`）：`gradient`（流动 Slint 渐变，使用下面的配色方案和噪音风格）或 `gilded`（翡翠鎏金流体：CPU 逐像素二维流体 + 内置 7 色渐变）。列表顺序与 `theme::MATERIALS` 一致；`settings::fill()` 填充 `material-index` 与 `Theme.gilded`，`setting-changed("hud.material", i)` 写回配置，`main.rs` 启动和 `on_changed` 同步 HUD 的 `Theme.gilded`；`gilded` 时设置窗口隐藏渐变方案/噪音风格列表，显示内置鎏金渐变预览条；`gradient` 时显示所选方案的实时渐变预览条（`Theme.paper-color-cycle`，按场景相位采样并随 `flow-time` 流动）。旧配置 `noise_style = "gilded"` 由 `config.rs::migrate_gilded_noise` 迁移为 `material = "gilded"`、`noise_style = "liquid"`。
+  - 流动渐变材质下的「噪音风格」列表（`hud.noise_style`，默认 `liquid`，仅 `material = "gradient"` 生效）：`none` / `liquid`（液体流动）/ `aurora`（极光光幕）/ `grain`（细颗粒）/ `marble`（大理石流纹）/ `wind`（草浪风：方向性阵风波 + 湍流相位扰动）；列表顺序与 `theme::NOISE_STYLES` 一致，`main.rs` 启动和 `on_changed` 里按索引写入 HUD 的 `Theme.noise-style`（0..5）。样式 1 / 2 / 4 / 5 使用 13-stop 渐变，每个 stop 调 `Theme.warped-paper-color*`（`ui/theme.slint`：Liquid = 2 层 value-noise 低频相位位移；Aurora = 平滑正弦相位位移 + 白色光幕；Marble = 嵌套 fbm 相位扭曲；Wind = 方向性行波（沿 u/v 推进）+ 2 层 fbm 湍流相位扰动 + 波峰白色高光；噪声插值为 quintic，时间漂移周期 45 s / 60 s，都能整除 2340 s 回绕）；`none` 与 `grain` 用原来的 3-stop 渐变。`grain` 额外把 `src/grain.rs` 生成的一枚 96×96 黑白颗粒贴图（`MainWindow.grain-image` → `HoverButton`，`horizontal-tiling` / `vertical-tiling: repeat`，不透明度 0.09）平铺在每行上。
+  - `gilded` **不使用 Slint 渐变**（纯 1D 渐变只能做出“光柱”，已移除该近似）：`hud::flow::start_fluid_timer` 按 `hud.fluid_fps`（默认 10、1–30；与渐变的 `hud.flow_fps` 分开，`flow_speed` 仍共用）触发，按 `flow_speed` 累积相位，调用 `fluid::gilded_frame` 生成整窗 RGBA 图（约 1 texel / 逻辑像素；尺寸随窗口与 `pixel_scale` 变化）。`src/fluid.rs` 是参考 shader 的 CPU 简化版：旋转八度（36.87°）fbm4 两级嵌套域扭曲 → 6 层细节场，青玉→奶白→金调色板，`fract(...)` 等值线金脉、金箔噪声与轻微高度明暗；每行的平坦圆角矩形轮廓（`hud::glow::backdrop_alpha_at`，沿 `GLOW_MARGIN` 外衰减）取并集作为 alpha，因此整片流体是连续的，不会被逐行光晕切成横向亮带。图写回 `MainWindow.fluid-image`；`main.slint` 在 `Theme.gilded` 时用整窗 `Image` 替换背板（`board` 隐藏），`button.slint` 在 `Theme.gilded` 时不使用原来的 13-stop 逐行 `glow`，文字改用 `Theme.gilded-color` 的 7-stop 循环渐变（浅青玉→薄荷白→香槟金→暖金→奶白→浅青玉→浅金；`ramp7`，相位 `flow-time/18 + (u0+v0)*0.22`，随流动时间自动循环，每行相位不同）加深青阴影；设置窗口的 accent / accent-brush / bar-brush 和 Hub 预览条也使用 `Theme.gilded-color` 并随 `flow-time` 动画；每行另有一枚简单的行内 `glow` 高光（静止时 opacity 0，hover 时 180ms 淡入至 0.36），随按钮的 `grow` / `spread-offset` 动画移动，所以 Gilded 下 hover 有可见光晕反馈。该纹理在 hover 动画期间不重新生成（仍是静止布局的轮廓），也没有 shader 的逐像素法线/浮雕高光、星点和 ACES 色调映射。
+  - 旧配置里的布尔 `gradient_noise` 由 `config.rs::migrate_legacy_noise` 迁移（false → none，true → liquid）。设置窗口自己的 accent 不是 `warped-*`，不受影响。换配色/换风格会重算渐变，无需重启。
 ## 构建与测试
 
 ```powershell
 cargo run                 # debug：带控制台、可被 GDI 截图（HUD 不设防截图）
 cargo build --release     # 无控制台；make_overlay 会设 WDA_EXCLUDEFROMCAPTURE
-cargo test                # 37 个单元测试（纯逻辑，不启动 UI）
+cargo test                # 36 个单元测试（纯逻辑，不启动 UI）
 cargo fmt -- --check
 ```
 
@@ -369,7 +379,7 @@ cargo fmt -- --check
 - release 配置：`lto = "fat"`、`codegen-units = 1`、`opt-level = "z"`、`panic = "abort"`、`strip = true`。
 - `SLINT_STYLE=fluent-light`（或 `fluent-dark`）在编译时切换 Slint 基础控件风格，用来在没有系统主题的环境里验证浅色/深色；改完记得用默认环境重新编译。
 - 测试范围与边界：
-- **单元测试**（`cargo test`）：配置 sanitize（NaN/越界/透明度顺序/语言回退）、`alpha_from_percent`、i18n 表与回退、光晕遮罩尺寸与 scale clamp、`ButtonId` code 往返、宽度排序、窗口区域矩形（含 DPI 缩放、hover 动画余量与 hover 过渡区域）。改这些纯逻辑后跑一遍。
+- **单元测试**（`cargo test`）：配置 sanitize（NaN/越界/透明度顺序/语言回退）、`alpha_from_percent`、i18n 表与回退、光晕遮罩尺寸与 scale clamp、`ButtonId` code 往返、宽度排序、窗口区域矩形（含 DPI 缩放、hover 动画余量与 hover 过渡区域）、鎏金流体的纹理尺寸/颜色范围、背景材质 id 往返与 gilded 旧配置迁移、`fluid_fps` 独立范围与间隔。改这些纯逻辑后跑一遍。
   - **实机/脚本冒烟**（单元测试覆盖不到 Win32 行为）：启动位置（第一帧就在右边缘）、HUD 点击各动作、Transparent 循环 204→128→不透明、Overlay 进入后 `WM_CLOSE` HUD 能还原目标窗口、Top 置顶/取消 + 边框 bands 出现/消失、设置窗口打开/关闭/语言切换、DPI 切换后遮罩重建（启动时可用 `SLINT_SCALE_FACTOR` 看不同缩放下的遮罩；运行中改 Windows 显示缩放应看到 `redock` 定时器重建遮罩）、HUD 空白区点击穿透（点空白处由下层其它进程窗口收到、点按钮照常、语言切换后区域跟着行宽变化；hover 时区域跟随行位移/增长，顶部光晕不被切）。
   - 已知注意：release 版通常会经 UIAccess 重启（进程已带 UIAccess 时不重启），且 HUD 设了防截图 → 自动截图请用 debug 版；调试输出在 debug 控制台里。
 

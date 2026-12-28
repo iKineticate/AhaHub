@@ -26,6 +26,11 @@ export enum ThemeScheme {
 export global Theme {
     // Active gradient scheme (chosen in the Settings window).
     in-out property <ThemeScheme> scheme: ThemeScheme.Aurora;
+    // True while the Gilded fluid material is active (Settings: Hub →
+    // Background material). The CPU texture in `src/fluid.rs` renders the
+    // background; this flag also switches fonts and Settings accents to the
+    // built-in gilded gradient and hides the normal gradient/noise controls.
+    in-out property <bool> gilded: false;
     // Noise style of the flowing gradient (Settings: Hub → Noise style):
     // 0 = off (original three-stop gradients), 1 = liquid flow (default),
     // 2 = aurora, 3 = fine grain (tiled grain overlay, gradient stays smooth),
@@ -158,6 +163,36 @@ export global Theme {
             : oklch-mix(c7, c0, t - 7.0);
     }
 
+    // A cyclic ramp through seven anchors (c0 -> ... -> c6 -> c0).
+    pure function ramp7(f: float, c0: color, c1: color, c2: color, c3: color, c4: color, c5: color, c6: color) -> color {
+        let t = Math.mod(f, 1.0) * 7.0;
+        return t < 1.0 ? oklch-mix(c0, c1, t)
+            : t < 2.0 ? oklch-mix(c1, c2, t - 1.0)
+            : t < 3.0 ? oklch-mix(c2, c3, t - 2.0)
+            : t < 4.0 ? oklch-mix(c3, c4, t - 3.0)
+            : t < 5.0 ? oklch-mix(c4, c5, t - 4.0)
+            : t < 6.0 ? oklch-mix(c5, c6, t - 5.0)
+            : oklch-mix(c6, c0, t - 6.0);
+    }
+
+    // Built-in cyclic gradient of the Gilded fluid material: pale jade ->
+    // mint white -> champagne gold -> warm gold -> cream -> pale jade -> pale
+    // gold. It is deliberately not a ThemeScheme: it belongs to the material,
+    // not to the user-selectable list of flowing-gradient schemes. `f` is a
+    // phase in [0, 1); callers add their own flow-time offset.
+    public pure function gilded-color(f: float) -> color {
+        return ramp7(
+            f,
+            #8fffe0,
+            #e8fff4,
+            #ffe9a6,
+            #ffc55c,
+            #fff8dc,
+            #9fffe0,
+            #ffe08a
+        );
+    }
+
     // Return the paper colour at normalized position (u, v) in [0, 1] at time
     // t (seconds). `f` is a phase that wraps around 1, so every scheme has to
     // be cyclic.
@@ -203,12 +238,23 @@ export global Theme {
         return Colors.rgba(c.red, c.green, c.blue, a);
     }
 
+    // Sample a gradient scheme at an explicit cycle position `f` (0..1),
+    // ignoring the (u, v) spatial offset. Used by the Settings preview strip
+    // so every scheme shows one full cycle of its palette.
+    public pure function paper-color-cycle(f: float, t: float, scheme: ThemeScheme) -> color {
+        let spatial = scheme == ThemeScheme.Pulse ? 0.55 : 0.2;
+        let position = f / (2.0 * spatial);
+        return paper-color(position, position, t, scheme);
+    }
+
     // ---- noise styles for the flowing gradient ----
     // `Theme.noise-style` selects the look: 1 Liquid flow, 2 Aurora, 4 Marble
     // swirl and 5 Wind over grass use the 13-stop warped gradients
     // (`noise-warps-gradient`); 0 Off and 3 Fine grain keep the original
-    // three-stop gradient (grain is a separate tiled Image in the row). The
-    // schemes and their 18 s flow stay unchanged.
+    // three-stop gradient (grain is a separate tiled Image in the row).
+    // 6 Gilded jade fluid is not a gradient at all: it is the CPU-rendered
+    // per-pixel texture in `src/fluid.rs`, shown instead of the board/glows.
+    // The schemes and their 18 s flow stay unchanged.
     public pure function noise-warps-gradient(style: int) -> bool {
         return style == 1 || style == 2 || style == 4 || style == 5;
     }

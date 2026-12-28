@@ -67,8 +67,10 @@ settings:
   theme:
     scheme: "渐变方案"
     flow-fps: "流动帧率"
+    fluid-fps: "翡翠鎏金流体帧率（1–30）"
     flow-speed: "流动速度（百分比）"
   hud:
+    material: "背景材质"
     noise_style: "噪音风格"
     margin: "距右边缘距离（逻辑像素）"
   remote:
@@ -103,3 +105,7 @@ noise:
     grain: "细颗粒"
     marble: "大理石流纹"
     wind: "草浪风"
+
+material:
+  gradient: "流动渐变"
+  gilded: "翡翠鎏金流体"

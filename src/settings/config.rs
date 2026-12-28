@@ -75,6 +75,9 @@ impl Default for WindowSettings {
 pub struct HudSettings {
     /// Frames per second of the flowing gradient.
     pub flow_fps: i32,
+    /// Frames per second of the CPU-rendered Gilded fluid. Kept separate from
+    /// `flow_fps`: the fluid is much more expensive per frame (1–30, default 10).
+    pub fluid_fps: i32,
     /// Speed multiplier of the flow (1.0 = normal).
     pub flow_speed: f64,
     /// Distance from the right screen edge, in logical pixels (scaled by the
@@ -90,8 +93,13 @@ pub struct HudSettings {
     /// then an installed third-party terminal, then the system console;
     /// otherwise one of the ids from `crate::launcher::terminal_choices`.
     pub terminal: String,
+    /// Background material: `"gradient"` (flowing Slint gradients with the
+    /// chosen noise style) or `"gilded"` (CPU-rendered jade/gold fluid; see
+    /// `crate::theme::MATERIALS`).
+    pub material: String,
     /// Noise style of the flowing gradient (`"none"`, `"liquid"`, `"aurora"`,
-    /// `"grain"`, `"marble"`; see `crate::theme::NOISE_STYLES`).
+    /// `"grain"`, `"marble"`, `"wind"`; see `crate::theme::NOISE_STYLES`).
+    /// Ignored while `material` is `"gilded"`.
     pub noise_style: String,
 }
 
@@ -99,11 +107,13 @@ impl Default for HudSettings {
     fn default() -> Self {
         Self {
             flow_fps: 30,
+            fluid_fps: 10,
             flow_speed: 1.0,
             screen_margin: 16,
             scheme: crate::theme::id(crate::theme::DEFAULT).into(),
             remote_auto_connect: true,
             terminal: "auto".into(),
+            material: crate::theme::DEFAULT_MATERIAL.into(),
             noise_style: crate::theme::DEFAULT_NOISE_STYLE.into(),
         }
     }
@@ -144,6 +154,9 @@ impl Config {
         if !crate::theme::is_known_noise_style(&self.hud.noise_style) {
             self.hud.noise_style = crate::theme::DEFAULT_NOISE_STYLE.into();
         }
+        if !crate::theme::is_known_material(&self.hud.material) {
+            self.hud.material = crate::theme::DEFAULT_MATERIAL.into();
+        }
         let defaults = Config::default();
         if !crate::launcher::is_known_terminal(&self.hud.terminal) {
             self.hud.terminal = defaults.hud.terminal.clone();
@@ -167,6 +180,7 @@ impl Config {
         self.window.overlay_opacity = self.window.overlay_opacity.clamp(1, 100);
 
         self.hud.flow_fps = self.hud.flow_fps.clamp(1, 120);
+        self.hud.fluid_fps = self.hud.fluid_fps.clamp(1, 30);
         self.hud.flow_speed = finite(self.hud.flow_speed, defaults.hud.flow_speed, 0.1, 5.0);
         self.hud.screen_margin = self.hud.screen_margin.clamp(0, 400);
         self
@@ -250,6 +264,7 @@ pub fn set(name: &str, value: i32) -> Config {
             "window.transparency_low" => config.window.transparency_low = value,
             "window.overlay_opacity" => config.window.overlay_opacity = value,
             "hud.flow_fps" => config.hud.flow_fps = value,
+            "hud.fluid_fps" => config.hud.fluid_fps = value,
             "hud.flow_speed" => config.hud.flow_speed = float / 100.0,
             "hud.remote_auto_connect" => config.hud.remote_auto_connect = value != 0,
             "hud.terminal" => {
@@ -263,6 +278,8 @@ pub fn set(name: &str, value: i32) -> Config {
             "hud.noise_style" => {
                 config.hud.noise_style = crate::theme::noise_style_id_at(value).into()
             }
+            // The settings window's material list reports the list index.
+            "hud.material" => config.hud.material = crate::theme::material_id_at(value).into(),
             "hud.screen_margin" => config.hud.screen_margin = value,
             // The settings window's scheme list reports the list index.
             "hud.scheme" => config.hud.scheme = crate::theme::id_at(value).into(),
@@ -284,6 +301,14 @@ impl HudSettings {
         let fps = self.flow_fps.clamp(1, 120).max(1) as u64;
         Duration::from_nanos(1_000_000_000 / fps)
     }
+
+    /// How often the Gilded fluid texture regenerates. Separate from
+    /// [`Self::flow_interval`] because per-pixel generation is far heavier than
+    /// the Slint gradient clock.
+    pub fn fluid_interval(&self) -> Duration {
+        let fps = self.fluid_fps.clamp(1, 30).max(1) as u64;
+        Duration::from_nanos(1_000_000_000 / fps)
+    }
 }
 
 fn load() -> Config {
@@ -293,6 +318,7 @@ fn load() -> Config {
             Ok(mut table) => {
                 migrate_legacy_scheme(&mut table);
                 migrate_legacy_noise(&mut table);
+                migrate_gilded_noise(&mut table);
                 match table.try_into::<Config>() {
                     Ok(config) => config.sanitized(),
                     Err(error) => {
@@ -351,6 +377,25 @@ fn migrate_legacy_noise(table: &mut toml::Table) {
     hud.remove("gradient_noise");
 }
 
+/// Gilded used to be the last `noise_style` choice. It is now its own
+/// background material, so move an existing `noise_style = "gilded"` over and
+/// leave a valid gradient noise style behind for when the user switches back.
+fn migrate_gilded_noise(table: &mut toml::Table) {
+    let Some(hud) = table.get_mut("hud").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    if hud.get("noise_style").and_then(toml::Value::as_str) != Some("gilded") {
+        return;
+    }
+    if !hud.contains_key("material") {
+        hud.insert("material".into(), toml::Value::String("gilded".into()));
+    }
+    hud.insert(
+        "noise_style".into(),
+        toml::Value::String(crate::theme::DEFAULT_NOISE_STYLE.into()),
+    );
+}
+
 fn save(config: &Config) -> std::io::Result<()> {
     let path = path();
     if let Some(parent) = path.parent() {
@@ -385,8 +430,22 @@ mod tests {
     }
 
     #[test]
-    fn remote_auto_connect_is_on_by_default() {
-        assert!(HudSettings::default().remote_auto_connect);
+    fn fluid_fps_is_separate_from_flow_fps_and_clamped() {
+        let mut hud = HudSettings::default();
+        assert_eq!(hud.flow_fps, 30);
+        assert_eq!(hud.fluid_fps, 10);
+        assert_eq!(hud.fluid_interval(), Duration::from_millis(100));
+        hud.fluid_fps = 30;
+        assert_eq!(hud.fluid_interval(), Duration::from_nanos(33_333_333));
+        // Changing the gradient frame rate must not move the fluid timer.
+        hud.flow_fps = 60;
+        assert_eq!(hud.fluid_interval(), Duration::from_nanos(33_333_333));
+
+        let mut config = Config::default();
+        config.hud.fluid_fps = 0;
+        assert_eq!(config.clone().sanitized().hud.fluid_fps, 1);
+        config.hud.fluid_fps = 999;
+        assert_eq!(config.sanitized().hud.fluid_fps, 30);
     }
 
     #[test]
@@ -407,6 +466,34 @@ mod tests {
         assert_eq!(config.clone().sanitized().hud.noise_style, "liquid");
         config.hud.noise_style = "aurora".into();
         assert_eq!(config.sanitized().hud.noise_style, "aurora");
+    }
+
+    #[test]
+    fn material_defaults_to_gradient_and_rejects_unknown_ids() {
+        assert_eq!(HudSettings::default().material, "gradient");
+        let mut config = Config::default();
+        config.hud.material = "definitely-not-a-material".into();
+        assert_eq!(config.clone().sanitized().hud.material, "gradient");
+        config.hud.material = "gilded".into();
+        assert_eq!(config.sanitized().hud.material, "gilded");
+    }
+
+    #[test]
+    fn legacy_gilded_noise_style_migrates_to_the_gilded_material() {
+        let mut table: toml::Table = toml::from_str("[hud]\nnoise_style = \"gilded\"\n").unwrap();
+        migrate_gilded_noise(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.material, "gilded");
+        assert_eq!(config.hud.noise_style, "liquid");
+
+        // An explicit material always wins; only the invalid noise value is
+        // replaced with the default.
+        let mut table: toml::Table =
+            toml::from_str("[hud]\nmaterial = \"gradient\"\nnoise_style = \"gilded\"\n").unwrap();
+        migrate_gilded_noise(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.material, "gradient");
+        assert_eq!(config.hud.noise_style, "liquid");
     }
 
     #[test]

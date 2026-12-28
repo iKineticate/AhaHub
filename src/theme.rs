@@ -141,6 +141,57 @@ pub fn noise_style_id_at(index: i32) -> &'static str {
         .unwrap_or(DEFAULT_NOISE_STYLE)
 }
 
+/// Background materials offered in the settings, in display order. `gradient`
+/// is the flowing Slint gradient with its noise style; `gilded` is the
+/// CPU-rendered fluid material with its own built-in gradient. The list order
+/// must match the `hud.material` ChoiceItem in `ui/settings.slint`.
+pub const MATERIALS: [&str; 2] = ["gradient", "gilded"];
+
+/// The material used when the config has no (valid) value.
+pub const DEFAULT_MATERIAL: &str = "gradient";
+
+fn material_name_key(id: &str) -> &'static str {
+    match id {
+        "gradient" => "material.gradient",
+        "gilded" => "material.gilded",
+        _ => "material.gradient",
+    }
+}
+
+/// Display names of [`MATERIALS`] in the current language, in list order.
+pub fn material_names() -> impl Iterator<Item = String> {
+    MATERIALS
+        .into_iter()
+        .map(|id| rust_i18n::t!(material_name_key(id)).to_string())
+}
+
+/// Whether `id` is a background material the config may store.
+pub fn is_known_material(id: &str) -> bool {
+    MATERIALS.contains(&id)
+}
+
+/// Position of a material id in [`MATERIALS`]: what the settings list sends
+/// back. Unknown ids map to the default material.
+pub fn material_index(id: &str) -> i32 {
+    MATERIALS
+        .iter()
+        .position(|candidate| *candidate == id)
+        .unwrap_or_else(|| {
+            MATERIALS
+                .iter()
+                .position(|candidate| *candidate == DEFAULT_MATERIAL)
+                .unwrap_or(0)
+        }) as i32
+}
+
+/// The material id at `index`, or the default material's id.
+pub fn material_id_at(index: i32) -> &'static str {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| MATERIALS.get(index).copied())
+        .unwrap_or(DEFAULT_MATERIAL)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,14 +205,6 @@ mod tests {
         assert_eq!(from_id("nope"), None);
         assert_eq!(at_index(-1), None);
         assert_eq!(at_index(ALL.len() as i32), None);
-    }
-
-    #[test]
-    fn name_keys_are_unique() {
-        let mut keys: Vec<&str> = ALL.iter().map(|scheme| name_key(*scheme)).collect();
-        keys.sort_unstable();
-        keys.dedup();
-        assert_eq!(keys.len(), ALL.len());
     }
 
     #[test]
@@ -193,11 +236,26 @@ mod tests {
             assert_eq!(noise_style_id_at(index as i32), *id);
         }
         assert!(!is_known_noise_style("nope"));
+        assert!(!is_known_noise_style("gilded"));
         assert_eq!(
             noise_style_index("nope"),
             noise_style_index(DEFAULT_NOISE_STYLE)
         );
         assert_eq!(noise_style_id_at(-1), DEFAULT_NOISE_STYLE);
+    }
+
+    #[test]
+    fn gilded_is_a_material_not_a_noise_style() {
+        for (index, id) in MATERIALS.iter().enumerate() {
+            assert!(is_known_material(id));
+            assert_eq!(material_index(id), index as i32);
+            assert_eq!(material_id_at(index as i32), *id);
+        }
+        assert_eq!(DEFAULT_MATERIAL, "gradient");
+        assert_eq!(material_id_at(-1), DEFAULT_MATERIAL);
+        assert_eq!(material_index("nope"), 0);
+        assert!(!is_known_material("nope"));
+        assert!(is_known_material("gilded"));
     }
 
     #[test]

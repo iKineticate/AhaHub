@@ -50,7 +50,7 @@ HUD 窗口的形状被裁成“按钮行 + 光晕余量”：窗口里的空白�
 
 ```
 src/
-├─ main.rs              组装：建 UI、起定时器、分发点击
+├─ main.rs              组装：建 UI、接回调、分发点击
 ├─ slint_window.rs      Slint 窗口 → HWND
 ├─ launcher/            打开外部程序（终端 / 资源管理器 / 任务管理器 / 远程桌面）
 ├─ i18n.rs              语言列表、rust-i18n 封装（默认英语）
@@ -62,8 +62,10 @@ src/
 │  ├─ mod.rs            右侧停靠
 │  ├─ actions.rs        点击按钮后执行的动作（窗口操作、启动器）
 │  ├─ buttons.rs        按钮目录与动作映射
+│  ├─ flow.rs           动画时钟与渐变/流体定时器
 │  ├─ glow.rs           每行的光晕遮罩
 │  ├─ region.rs         窗口区域：只有按钮 + 光晕余量接收鼠标（空白处穿透）
+│  ├─ wiring.rs         Slint 布局 → 宽度排序、光晕遮罩与窗口区域
 │  └─ rows.rs           按钮定义 → 行数据
 ├─ keycast/             屏键窗口（占位）
 ├─ settings/            设置窗口
@@ -117,7 +119,7 @@ assets/                 打包资源
 | 远程桌面 | 是否自动连接上次保存的计算机（关闭后只打开连接窗口） |
 | 终端 | Terminal 按钮默认启动哪个终端：自动（优先 Windows Terminal）、本机已安装的终端、或系统控制台 |
 | Language | 界面语言（English / 简体中文），立即生效 |
-| Hub | 分三个子分区：主题（渐变方案 + 噪音风格）、流动（帧率/速度）、布局（HUD 距右边缘距离） |
+| Hub | 分三个子分区：主题（背景材质、渐变方案/噪音风格、实时渐变预览条）、流动（渐变/流体帧率、速度）、布局（HUD 距右边缘距离） |
 | About | 软件名、描述、版本、MIT 协议、作者，以及仓库（AhaHub）和 Slint 的链接 |
 
 所有改动立即生效并写入 `%APPDATA%\ahahub\config.toml`；文件里的缺省键会回落到默认值，手改后重启也能生效（越界值会被夹回允许范围）。
@@ -136,10 +138,12 @@ assets/                 打包资源
 | window | `transparency_low` | 50 | Transparent 第二档不透明度（%） |
 | window | `overlay_opacity` | 80 | overlay 窗口的不透明度（%） |
 | hud | `flow_fps` | 30 | 渐变流动的帧率（1–120） |
+| hud | `fluid_fps` | 10 | 翡翠鎏金流体纹理的帧率（1–30），独立于 `flow_fps` |
 | hud | `flow_speed` | 1.0 | 渐变流动速度倍率（0.1–5.0） |
 | hud | `screen_margin` | 16 | HUD 距屏幕右边缘的距离（逻辑像素，按 HUD 窗口 DPI 缩放） |
 | hud | `scheme` | `aurora` | 渐变配色方案 id：`aurora`、`candy`、`rosy-celestial`、`prism`、`pulse`（在设置的 Hub 页选择；旧的数字值在读取时会自动迁移） |
-| hud | `noise_style` | `liquid` | 流动渐变的噪音风格：`none`、`liquid`（液体流动）、`aurora`（极光光幕）、`grain`（平铺细颗粒叠加）、`marble`（大理石流纹）、`wind`（草浪风：方向性阵风波 + 湍流扰动）；旧布尔键 `gradient_noise` 读取时迁移（`false` → `none`，`true` → `liquid`） |
+| hud | `material` | `gradient` | 背景材质：`gradient`（流动 Slint 渐变，使用所选配色方案 + 噪音风格）或 `gilded`（CPU 逐像素生成的翡翠鎏金二维流体，帧率独立可配（`fluid_fps`，默认 10），自带内置 7 色渐变）；旧配置的 `noise_style = "gilded"` 读取时迁移为 `material = "gilded"` |
+| hud | `noise_style` | `liquid` | 流动渐变的噪音风格（`material = "gradient"` 时生效）：`none`、`liquid`（液体流动）、`aurora`（极光光幕）、`grain`（平铺细颗粒叠加）、`marble`（大理石流纹）、`wind`（草浪风：方向性阵风波 + 湍流扰动）；旧布尔键 `gradient_noise` 读取时迁移（`false` → `none`，`true` → `liquid`） |
 | hud | `remote_auto_connect` | `true` | 远程桌面按钮自动连接上次保存的计算机（即 `mstsc` 最近一条记录）；`false` 时只打开连接窗口 |
 | hud | `terminal` | `auto` | Terminal 按钮默认终端：`auto`、`wt`、`alacritty`、`rio`、`warp`、`hyper`、`wezterm`、`tabby`、`terminus`、`conemu`、`cmder`、`mobaxterm`、`gitbash`、`system`；`auto` 或所选终端未安装时按 Windows Terminal → 已安装第三方终端 → 系统控制台回退 |
 

@@ -107,10 +107,20 @@ export component HoverButton inherits Rectangle {
     in property <length> glow-margin: 32px;
     property <float> glow-gain: (0.90 + 0.05 * Math.sin(flow-time * 38deg + index * 47deg))
         * (hovered ? 1.2 : 1.0);
+    // While one button is hovered, the rest dim.
+    out property <float> rest-opacity: (hovered-index >= 0) ? (hovered ? 1.0 : 0.55) : 0.92;
+    animate rest-opacity {
+        duration: 220ms;
+        easing: ease-out;
+    }
+    opacity: root.rest-opacity * root.enter-opacity;
 
     border-radius: 6px;
 
-    glow := Image {
+    // Conditional rather than `visible: false`: when the CPU-rendered fluid
+    // supplies the whole background (Gilded), the row's 13-stop gradient is
+    // not instantiated or re-evaluated at all.
+    if !Theme.gilded : Image {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: parent.width + 2 * glow-margin;
@@ -152,6 +162,27 @@ export component HoverButton inherits Rectangle {
             );
     }
 
+    // Gilded hover halo. The full-window fluid texture supplies the resting
+    // background, but its alpha was baked from the resting row layout and so
+    // cannot follow the row's grow/slide animations. Reuse this row's glow
+    // mask as a warm gilded highlight: it is invisible at rest (no horizontal
+    // bands across the fluid), eases in while hovered, and lives inside the
+    // row so it inherits the grow and spread animations for free.
+    if Theme.gilded : Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width + 2 * glow-margin;
+        height: parent.height + 2 * glow-margin;
+        source: root.glow-image;
+        image-fit: fill;
+        colorize: @linear-gradient(135deg, #fff5d4 0%, #ffd77a 48%, #b8ffe4 100%);
+        opacity: root.hovered ? 0.36 : 0.0;
+        animate opacity {
+            duration: 180ms;
+            easing: ease-out;
+        }
+    }
+
     // ---- click ripple ----
     // A ring echoes outward for 0.55 s after a click. Driven by flow-time, so
     // no timer or state reset is needed: once it finishes it is simply hidden.
@@ -176,19 +207,33 @@ export component HoverButton inherits Rectangle {
             .mix(transparent, 0.15 + 0.5 * (1.0 - ripple-t));
     }
 
-    // While one button is hovered, the rest dim.
-    out property <float> rest-opacity: (hovered-index >= 0) ? (hovered ? 1.0 : 0.55) : 0.92;
-    animate rest-opacity {
-        duration: 220ms;
-        easing: ease-out;
-    }
-    opacity: rest-opacity * enter-opacity;
-
     // ---- vivid multi-color gradient text ----
-    property <color> text-c0: Theme.paper-color(u0, v0, flow-time, root.scheme);
-    property <color> text-c1: Theme.paper-color(uc, vc, flow-time, root.scheme);
-    property <color> text-c2: Theme.paper-color(u1, v1, flow-time, root.scheme);
-    property <brush> text-brush: Theme.noise-warps-gradient(Theme.noise-style)
+    // The gilded material brings its own cyclic gradient (pale jade -> mint
+    // white -> champagne -> warm gold -> cream -> pale jade -> pale gold). It
+    // advances with the flow clock and rotates with the row position, so the
+    // text gradient is alive instead of a fixed paint job.
+    property <float> gilded-shift: Math.mod(flow-time / 18.0 + (u0 + v0) * 0.22, 1.0);
+    property <color> text-c0: Theme.gilded
+        ? Theme.gilded-color(root.gilded-shift)
+        : Theme.paper-color(u0, v0, flow-time, root.scheme);
+    property <color> text-c1: Theme.gilded
+        ? Theme.gilded-color(root.gilded-shift + 0.2857)
+        : Theme.paper-color(uc, vc, flow-time, root.scheme);
+    property <color> text-c2: Theme.gilded
+        ? Theme.gilded-color(root.gilded-shift + 0.5714)
+        : Theme.paper-color(u1, v1, flow-time, root.scheme);
+    property <brush> text-brush: Theme.gilded
+        ? @linear-gradient(
+            135deg,
+            Theme.gilded-color(root.gilded-shift) 0%,
+            Theme.gilded-color(root.gilded-shift + 0.142857) 16.67%,
+            Theme.gilded-color(root.gilded-shift + 0.285714) 33.33%,
+            Theme.gilded-color(root.gilded-shift + 0.428571) 50%,
+            Theme.gilded-color(root.gilded-shift + 0.571429) 66.67%,
+            Theme.gilded-color(root.gilded-shift + 0.714286) 83.33%,
+            Theme.gilded-color(root.gilded-shift + 0.857143) 100%
+        )
+        : Theme.noise-warps-gradient(Theme.noise-style)
         ? @linear-gradient(
             135deg,
             Theme.warped-paper-color(u0, v0, flow-time, root.scheme) 0%,
@@ -280,7 +325,12 @@ export component HoverButton inherits Rectangle {
         width: self.preferred-width;
         height: self.preferred-height;
         text: root.text;
-        color: root.text-c1.darker(1.6).transparentize(0.8);
+        // Gilded text is brighter and more saturated than the gradient schemes;
+        // a deeper translucent teal shadow keeps the gold/mint stops readable
+        // over gold veins and cream patches of the fluid.
+        color: Theme.gilded
+            ? #042e26b3
+            : root.text-c1.darker(1.6).transparentize(0.8);
         font-size: 14px;
         font-weight: 700;
         horizontal-alignment: left;
@@ -349,7 +399,7 @@ export component HoverButton inherits Rectangle {
     // in `src/main.rs`), so the click ripple measures its age across that wrap.
     // Fine-grain noise style: the gradient stays the smooth three-stop one and
     // a small tiled speckle texture is laid over the row.
-    if Theme.noise-style == 3 : Image {
+    if !Theme.gilded && Theme.noise-style == 3 : Image {
         x: 0px;
         y: 0px;
         width: parent.width;

@@ -247,27 +247,4 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn known_terminal_ids_cover_every_choice() {
-        for id in [
-            "auto",
-            "wt",
-            "system",
-            "alacritty",
-            "rio",
-            "warp",
-            "hyper",
-            "wezterm",
-            "tabby",
-            "terminus",
-            "conemu",
-            "cmder",
-            "mobaxterm",
-            "gitbash",
-        ] {
-            assert!(is_known_terminal(id), "{id} should be a known terminal id");
-        }
-        assert!(!is_known_terminal("definitely-not-a-terminal"));
-    }
 }

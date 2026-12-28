@@ -67,8 +67,10 @@ settings:
   theme:
     scheme: "Gradient scheme"
     flow-fps: "Flow frames per second"
+    fluid-fps: "Gilded fluid frames per second (1–30)"
     flow-speed: "Flow speed (percent)"
   hud:
+    material: "Background material"
     noise_style: "Noise style"
     margin: "Distance from right edge (logical px)"
   remote:
@@ -103,3 +105,7 @@ noise:
     grain: "Fine grain"
     marble: "Marble swirl"
     wind: "Wind over grass"
+
+material:
+  gradient: "Flowing gradient"
+  gilded: "Gilded jade fluid"

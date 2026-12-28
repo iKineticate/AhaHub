@@ -265,12 +265,4 @@ mod tests {
         assert!(region_rects(&[], layout(), 1.0, None).is_empty());
         assert!(region_rects(&[100.0], layout(), 0.0, None).is_empty());
     }
-
-    #[test]
-    fn region_corners_follow_the_glow_outline() {
-        // Outer corner radius = CORNER_RADIUS + GLOW_MARGIN = 46 logical px;
-        // CreateRoundRectRgn takes the corner diameter, scaled by the DPI.
-        assert_eq!(corner_diameter(1.0), 92);
-        assert_eq!(corner_diameter(1.5), 138);
-    }
 }

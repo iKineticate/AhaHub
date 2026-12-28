@@ -241,23 +241,42 @@ export component SettingsWindow inherits Window {
     // readable on a light background.
     in property <float> flow-time: 0.0;
     property <bool> dark-mode: Palette.color-scheme == ColorScheme.dark;
-    property <color> accent: Theme.paper-color(0.5, 0.25, root.flow-time, Theme.scheme)
+    // The gilded material brings its own cyclic gradient; reuse the same phase
+    // as the HUD so the Settings accents and preview show what the HUD shows.
+    property <float> gilded-phase: Math.mod(root.flow-time / 18.0, 1.0);
+    property <color> accent: (Theme.gilded
+        ? Theme.gilded-color(root.gilded-phase + 0.35)
+        : Theme.paper-color(0.5, 0.25, root.flow-time, Theme.scheme))
         .mix(#000000, root.dark-mode ? 1.0 : 0.5);
-    property <brush> accent-brush: @linear-gradient(
-        135deg,
-        Theme.paper-color(0.0, 0.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 0%,
-        Theme.paper-color(0.5, 0.5, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 50%,
-        Theme.paper-color(1.0, 1.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 100%
-    );
+    property <brush> accent-brush: Theme.gilded
+        ? @linear-gradient(
+            135deg,
+            Theme.gilded-color(root.gilded-phase).mix(#000000, root.dark-mode ? 1.0 : 0.5) 0%,
+            Theme.gilded-color(root.gilded-phase + 0.3333).mix(#000000, root.dark-mode ? 1.0 : 0.5) 50%,
+            Theme.gilded-color(root.gilded-phase + 0.6667).mix(#000000, root.dark-mode ? 1.0 : 0.5) 100%
+        )
+        : @linear-gradient(
+            135deg,
+            Theme.paper-color(0.0, 0.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 0%,
+            Theme.paper-color(0.5, 0.5, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 50%,
+            Theme.paper-color(1.0, 1.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.5) 100%
+        );
     // Gradient bars (the line under the header, the active navigation marker,
     // the About divider) need much less darkening in light mode than text does,
     // or their colours read as a plain dark line instead of the theme gradient.
-    property <brush> bar-brush: @linear-gradient(
-        135deg,
-        Theme.paper-color(0.0, 0.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 0%,
-        Theme.paper-color(0.5, 0.5, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 50%,
-        Theme.paper-color(1.0, 1.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 100%
-    );
+    property <brush> bar-brush: Theme.gilded
+        ? @linear-gradient(
+            135deg,
+            Theme.gilded-color(root.gilded-phase).mix(#000000, root.dark-mode ? 1.0 : 0.72) 0%,
+            Theme.gilded-color(root.gilded-phase + 0.3333).mix(#000000, root.dark-mode ? 1.0 : 0.72) 50%,
+            Theme.gilded-color(root.gilded-phase + 0.6667).mix(#000000, root.dark-mode ? 1.0 : 0.72) 100%
+        )
+        : @linear-gradient(
+            135deg,
+            Theme.paper-color(0.0, 0.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 0%,
+            Theme.paper-color(0.5, 0.5, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 50%,
+            Theme.paper-color(1.0, 1.0, root.flow-time, Theme.scheme).mix(#000000, root.dark-mode ? 1.0 : 0.72) 100%
+        );
 
     // ---- translated text (filled from Rust) ----
     in property <string> window-title: "Settings — ahahub";
@@ -297,6 +316,7 @@ export component SettingsWindow inherits Window {
         "Flow frames per second",
         "Flow speed (percent)"
     ];
+    in property <string> fluid-fps-label: "Gilded fluid frames per second (1–30)";
     // Names of the gradient schemes, in the order of `ThemeScheme`; the active
     // one is `scheme-index`.
     in property <[string]> scheme-names: [];
@@ -306,6 +326,11 @@ export component SettingsWindow inherits Window {
     in property <[string]> terminal-names: [];
     in property <int> terminal-index: 0;
     in property <string> terminal-hint: "Choose which terminal the Terminal row opens.";
+    in property <string> material-label: "Background material";
+    // Names of `crate::theme::MATERIALS`, in list order; the selected one is
+    // `material-index` (written as hud.material).
+    in property <[string]> material-names: [];
+    in property <int> material-index: 0;
     in property <string> noise-label: "Noise style";
     // Names of `crate::theme::NOISE_STYLES`, in list order; the selected one is
     // `noise-style-index` (written as hud.noise_style).
@@ -346,6 +371,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> transparency-low;
     in-out property <int> overlay-opacity;
     in-out property <int> theme-flow-fps;
+    in-out property <int> fluid-fps: 10;
     in-out property <int> theme-flow-speed;
     in-out property <int> hud-screen-margin;
     // 0 = off, 1 = on; written as hud.remote_auto_connect.
@@ -577,24 +603,79 @@ export component SettingsWindow inherits Window {
                                 color: root.accent;
                             }
                             Text {
-                                text: root.theme-labels[0];
+                                text: root.material-label;
                                 color: Palette.foreground;
                             }
-                            for name[i] in root.scheme-names : ChoiceItem {
+                            for name[i] in root.material-names : ChoiceItem {
                                 label: name;
-                                active: root.scheme-index == i;
+                                active: root.material-index == i;
                                 accent: root.accent;
-                                clicked => { root.setting-changed("hud.scheme", i); }
+                                clicked => { root.setting-changed("hud.material", i); }
                             }
-                            Text {
-                                text: root.noise-label;
-                                color: Palette.foreground;
+                            // Preview of the selected flowing-gradient scheme,
+                            // sampled over one full palette cycle and animated
+                            // by the same flow clock as the HUD text.
+                            if root.material-index == 0 : Rectangle {
+                                min-height: 14px;
+                                max-height: 14px;
+                                border-radius: 7px;
+                                border-width: 1px;
+                                border-color: Palette.foreground.transparentize(0.78);
+                                background: @linear-gradient(
+                                    135deg,
+                                    Theme.paper-color-cycle(0.0, root.flow-time, Theme.scheme) 0%,
+                                    Theme.paper-color-cycle(0.1667, root.flow-time, Theme.scheme) 16.67%,
+                                    Theme.paper-color-cycle(0.3333, root.flow-time, Theme.scheme) 33.33%,
+                                    Theme.paper-color-cycle(0.5, root.flow-time, Theme.scheme) 50%,
+                                    Theme.paper-color-cycle(0.6667, root.flow-time, Theme.scheme) 66.67%,
+                                    Theme.paper-color-cycle(0.8333, root.flow-time, Theme.scheme) 83.33%,
+                                    Theme.paper-color-cycle(1.0, root.flow-time, Theme.scheme) 100%
+                                );
                             }
-                            for name[i] in root.noise-style-names : ChoiceItem {
-                                label: name;
-                                active: root.noise-style-index == i;
-                                accent: root.accent;
-                                clicked => { root.setting-changed("hud.noise_style", i); }
+                            // Preview of the gilded material's built-in gradient,
+                            // animated by the same flow clock as the HUD text.
+                            if root.material-index == 1 : Rectangle {
+                                min-height: 14px;
+                                max-height: 14px;
+                                border-radius: 7px;
+                                border-width: 1px;
+                                border-color: Palette.foreground.transparentize(0.78);
+                                background: @linear-gradient(
+                                    135deg,
+                                    Theme.gilded-color(root.gilded-phase) 0%,
+                                    Theme.gilded-color(root.gilded-phase + 0.142857) 16.67%,
+                                    Theme.gilded-color(root.gilded-phase + 0.285714) 33.33%,
+                                    Theme.gilded-color(root.gilded-phase + 0.428571) 50%,
+                                    Theme.gilded-color(root.gilded-phase + 0.571429) 66.67%,
+                                    Theme.gilded-color(root.gilded-phase + 0.714286) 83.33%,
+                                    Theme.gilded-color(root.gilded-phase + 0.857143) 100%
+                                );
+                            }
+                            // The flowing-gradient material owns the scheme and
+                            // noise controls; the gilded material ignores both.
+                            if root.material-index == 0 : VerticalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Text {
+                                    text: root.theme-labels[0];
+                                    color: Palette.foreground;
+                                }
+                                for name[i] in root.scheme-names : ChoiceItem {
+                                    label: name;
+                                    active: root.scheme-index == i;
+                                    accent: root.accent;
+                                    clicked => { root.setting-changed("hud.scheme", i); }
+                                }
+                                Text {
+                                    text: root.noise-label;
+                                    color: Palette.foreground;
+                                }
+                                for name[i] in root.noise-style-names : ChoiceItem {
+                                    label: name;
+                                    active: root.noise-style-index == i;
+                                    accent: root.accent;
+                                    clicked => { root.setting-changed("hud.noise_style", i); }
+                                }
                             }
 
                             Rectangle {
@@ -608,7 +689,7 @@ export component SettingsWindow inherits Window {
                                 font-weight: 600;
                                 color: root.accent;
                             }
-                            SettingRow {
+                            if root.material-index == 0 : SettingRow {
                                 label: root.theme-labels[1];
                                 minimum: 1;
                                 maximum: 120;
@@ -616,6 +697,16 @@ export component SettingsWindow inherits Window {
                                 changed(v) => {
                                     root.theme-flow-fps = v;
                                     root.setting-changed("hud.flow_fps", v);
+                                }
+                            }
+                            if root.material-index == 1 : SettingRow {
+                                label: root.fluid-fps-label;
+                                minimum: 1;
+                                maximum: 30;
+                                value: root.fluid-fps;
+                                changed(v) => {
+                                    root.fluid-fps = v;
+                                    root.setting-changed("hud.fluid_fps", v);
                                 }
                             }
                             SettingRow {

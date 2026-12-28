@@ -28,6 +28,11 @@ const EDGE_ALPHA: f32 = 0.38;
 const CORE_BOOST: f32 = 0.44;
 /// Exponent of the outer tail. Lower = longer and softer.
 const OUTER_FALLOFF: f32 = 1.3;
+/// Body alpha of the continuous gilded-fluid backdrop. Chosen near the peak of
+/// the per-row glow so the texture keeps the same overall presence; the row
+/// bodies merge into one soft silhouette instead of showing thirteen bright
+/// bands across the painting.
+const FLUID_BODY_ALPHA: f32 = 0.80;
 
 /// Builds the glow mask for a row that is `button_width` logical px wide.
 ///
@@ -80,6 +85,31 @@ pub fn make_glow_mask(button_width: f32, scale: f32) -> Image {
     }
 
     Image::from_rgba8(buffer)
+}
+
+/// Alpha for the CPU-rendered gilded fluid. Same rounded-rectangle silhouette
+/// and outer falloff as [`make_glow_mask`], but intentionally **flat** inside
+/// the row: taking the union of the masks above would put a bright peak in
+/// every row, which reads as horizontal stripes across a continuous 2-D fluid.
+pub fn backdrop_alpha_at(
+    x_from_centre: f32,
+    y_from_centre: f32,
+    half_width: f32,
+    half_height: f32,
+) -> f32 {
+    let distance = rounded_rect_distance(
+        x_from_centre,
+        y_from_centre,
+        half_width,
+        half_height,
+        CORNER_RADIUS,
+    );
+    if distance <= 0.0 {
+        FLUID_BODY_ALPHA
+    } else {
+        let outward = (distance / GLOW_MARGIN).min(1.0);
+        FLUID_BODY_ALPHA * (1.0 - outward).max(0.0).powf(OUTER_FALLOFF)
+    }
 }
 
 /// Signed distance from a point to the rounded rectangle `±(half_width,

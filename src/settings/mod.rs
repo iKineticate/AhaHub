@@ -213,8 +213,16 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
         tr("settings.theme.flow-fps"),
         tr("settings.theme.flow-speed"),
     ]));
+    window.set_fluid_fps_label(tr("settings.theme.fluid-fps"));
     window.set_hud_labels(strings(vec![tr("settings.hud.margin")]));
     window.set_noise_label(tr("settings.hud.noise_style"));
+    window.set_material_label(tr("settings.hud.material"));
+    window.set_material_names(strings(
+        crate::theme::material_names()
+            .map(SharedString::from)
+            .collect(),
+    ));
+    window.set_material_index(crate::theme::material_index(&config.hud.material));
     window.set_noise_style_names(strings(
         crate::theme::noise_style_names()
             .map(SharedString::from)
@@ -277,7 +285,11 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window
         .global::<Theme>()
         .set_scheme(crate::theme::resolve(&config.hud.scheme));
+    window
+        .global::<Theme>()
+        .set_gilded(config.hud.material == "gilded");
     window.set_theme_flow_fps(config.hud.flow_fps);
+    window.set_fluid_fps(config.hud.fluid_fps);
     window.set_theme_flow_speed((config.hud.flow_speed * 100.0).round() as i32);
     window.set_hud_screen_margin(config.hud.screen_margin);
     window.set_hud_remote_auto_connect(i32::from(config.hud.remote_auto_connect));

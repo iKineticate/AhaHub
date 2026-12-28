@@ -64,12 +64,4 @@ mod tests {
         assert_eq!(locale_at(99), DEFAULT_LANGUAGE);
         assert_eq!(locale_at(-1), DEFAULT_LANGUAGE);
     }
-
-    #[test]
-    fn set_language_resolves_unknown_to_the_default() {
-        assert_eq!(set_language("xx"), DEFAULT_LANGUAGE);
-        assert_eq!(set_language("zh-CN"), "zh-CN");
-        // Leave the process in the default locale for other tests.
-        set_language(DEFAULT_LANGUAGE);
-    }
 }

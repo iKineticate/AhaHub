@@ -1,16 +1,19 @@
 //! The HUD: a column of buttons docked to the right edge of the screen.
 //!
-//! `buttons` / `glow` / `rows` describe what the column contains, and
-//! `actions` performs what a clicked row does; the functions
-//! below place its window. The window *properties* it shares with the keycast
-//! window (tool window, never activated, always on top) live in
+//! `buttons` / `glow` / `rows` / `region` / `wiring` describe what the column
+//! contains and how Slint's layout maps to it; `flow` drives the background
+//! animation clocks, and `actions` performs what a clicked row does. The
+//! functions below place its window. The window *properties* it shares with
+//! the keycast window (tool window, never activated, always on top) live in
 //! [`crate::window::overlay_window`].
 
 pub mod actions;
 mod buttons;
-mod glow;
+pub(crate) mod flow;
+pub(crate) mod glow;
 pub mod region;
 mod rows;
+pub(crate) mod wiring;
 
 pub use buttons::{Action, ButtonDef, ButtonId, sorted_buttons};
 pub use glow::make_glow_mask;
