@@ -26,6 +26,11 @@ export enum ThemeScheme {
 export global Theme {
     // Active gradient scheme (chosen in the Settings window).
     in-out property <ThemeScheme> scheme: ThemeScheme.Aurora;
+    // Noise style of the flowing gradient (Settings: Hub → Noise style):
+    // 0 = off (original three-stop gradients), 1 = liquid flow (default),
+    // 2 = aurora, 3 = fine grain (tiled grain overlay, gradient stays smooth),
+    // 4 = marble swirl.
+    in-out property <int> noise-style: 1;
 
     // ---- sRGB <-> linear light ----
     pure function to-linear(c: float) -> float {
@@ -195,6 +200,83 @@ export global Theme {
     // Note: `.red/.green/.blue` are already in 0..255 (RgbaColor<u8>).
     public pure function paper-color-alpha(u: float, v: float, t: float, a: float, scheme: ThemeScheme) -> color {
         let c = paper-color(u, v, t, scheme);
+        return Colors.rgba(c.red, c.green, c.blue, a);
+    }
+
+    // ---- noise styles for the flowing gradient ----
+    // `Theme.noise-style` selects the look: 1 Liquid flow, 2 Aurora, 4 Marble
+    // swirl use the 13-stop warped gradients (`noise-warps-gradient`); 0 Off
+    // and 3 Fine grain keep the original three-stop gradient (grain is a
+    // separate tiled Image in the row). The schemes and their 18 s flow stay
+    // unchanged.
+    public pure function noise-warps-gradient(style: int) -> bool {
+        return style == 1 || style == 2 || style == 4;
+    }
+    pure function noise-hash(ix: float, iy: float) -> float {
+        let h = Math.sin((ix * 127.1 + iy * 311.7) * 1deg) * 43758.5453;
+        return h - Math.floor(h);
+    }
+    pure function noise-value(x: float, y: float) -> float {
+        let xi = Math.floor(x);
+        let yi = Math.floor(y);
+        let fx = x - xi;
+        let fy = y - yi;
+        let sx = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
+        let sy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
+        let top-left = noise-hash(xi, yi);
+        let top-right = noise-hash(xi + 1.0, yi);
+        let bottom-left = noise-hash(xi, yi + 1.0);
+        let bottom-right = noise-hash(xi + 1.0, yi + 1.0);
+        let top = top-left + (top-right - top-left) * sx;
+        let bottom = bottom-left + (bottom-right - bottom-left) * sx;
+        return top + (bottom - top) * sy;
+    }
+    pure function noise-fbm(x: float, y: float) -> float {
+        return 0.58 * noise-value(x, y)
+            + 0.28 * noise-value(x * 2.03 + 17.3, y * 2.03 - 9.1)
+            + 0.14 * noise-value(x * 4.1 - 5.7, y * 4.1 + 3.3);
+    }
+    public pure function warped-paper-color(u: float, v: float, t: float, scheme: ThemeScheme) -> color {
+        let spatial = scheme == ThemeScheme.Pulse ? 0.55 : 0.2;
+        let drift-x = 1.4 * Math.sin(t / 45.0 * 360deg);
+        let drift-y = 1.1 * Math.cos(t / 60.0 * 360deg);
+        if noise-style == 2 {
+            // Aurora: soft light veils. A gentle two-direction phase wave plus
+            // broad white blooms drifting across the gradient.
+            let phase-shift = 0.14 * Math.sin((u * 2.6 + v * 1.4) * 1deg + t / 45.0 * 360deg)
+                + 0.07 * Math.sin((u * 1.2 - v * 2.1) * 1deg - t / 60.0 * 360deg);
+            let base = paper-color(u + phase-shift / spatial, v, t, scheme);
+            let bloom = 0.5 + 0.5 * Math.sin(
+                (u * 3.2 + Math.sin(v * 2.4 * 1deg + t / 60.0 * 360deg) * 1.3) * 1deg + t / 45.0 * 360deg
+            );
+            // Color.mix(other, f) weighs `self` by f: start from white and mix
+            // the base colour back in, so white is at most bloom * 0.13.
+            return #ffffff.mix(base, bloom * 0.13);
+        }
+        if noise-style == 4 {
+            // Marble swirl: nested domain warp (q feeds r) bends the phase into
+            // long flowing veins without breaking the palette order.
+            let px-m = u * 2.4 + drift-x;
+            let py-m = v * 2.4 + drift-y;
+            let q = noise-fbm(px-m, py-m) - 0.5;
+            let r = noise-fbm(px-m * 1.9 + q * 3.4 + 8.0, py-m * 1.9 - q * 2.8 - 5.0) - 0.5;
+            let shift-m = q * 0.34 + r * 0.13;
+            return paper-color(u + shift-m / spatial, v, t, scheme);
+        }
+        // Liquid flow (style 1, also the fallback for unknown styles): a slow,
+        // low-frequency noise shifts the gradient *phase* by a fraction of one
+        // colour cycle. The palette order stays intact, so the flow reads as
+        // one continuous stream with gently bending bands. Drift periods
+        // (45 s / 60 s) divide the 2340 s flow wrap.
+        let px = u * 1.8 + drift-x;
+        let py = v * 1.8 + drift-y;
+        let broad = noise-fbm(px, py) - 0.5;
+        let fine = noise-fbm(u * 4.2 + 7.0, v * 4.2 - 3.0) - 0.5;
+        let shift = broad * 0.30 + fine * 0.08;
+        return paper-color(u + shift / spatial, v, t, scheme);
+    }
+    public pure function warped-paper-color-alpha(u: float, v: float, t: float, a: float, scheme: ThemeScheme) -> color {
+        let c = warped-paper-color(u, v, t, scheme);
         return Colors.rgba(c.red, c.green, c.blue, a);
     }
 }

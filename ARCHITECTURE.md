@@ -34,6 +34,7 @@ ahahub/
    ├─ main.rs                  初始化、接线、定时器、启动预定位、run
    ├─ slint_window.rs          Slint 窗口 → HWND（唯一入口）
    ├─ i18n.rs                  语言表与 rust-i18n 封装
+   ├─ grain.rs                 细颗粒噪声贴图（Grain 风格）
 ├─ launcher/                 启动外部程序 / 打开 URL（mod.rs、terminal.rs、remote_desktop.rs）
    ├─ app/
    │  ├─ mod.rs                claim_single_instance（互斥量与 UIAccess 的顺序）
@@ -353,13 +354,14 @@ flowchart TD
 
 - Slint 的 `global`（`Theme`）**每个窗口一份**（生成的代码里每个窗口根组件各建一个 `SharedGlobals`），所以 HUD 的 `ui.global::<Theme>().set_scheme(...)` 不会自动带给设置窗口。设置窗口的 accent / 标题渐变同样读 `Theme.scheme`，必须显式同步：
   - `settings::fill()` 里按配置设置设置窗口的 `Theme.scheme`（打开、重置、设置变更、语言切换都会走它）；
-  - 在设置窗口里选方案：`setting-changed("hud.scheme", i)` → `fill()`（设置窗口）→ `on_changed`（HUD）。
+- 在设置窗口里选方案：`setting-changed("hud.scheme", i)` → `fill()`（设置窗口）→ `on_changed`（HUD）。
+  - Hub 页主题区还有「噪音风格」列表（`hud.noise_style`，默认 `liquid`）：`none` / `liquid`（液体流动）/ `aurora`（极光光幕）/ `grain`（细颗粒）/ `marble`（大理石流纹）；列表顺序与 `theme::NOISE_STYLES` 一致，`main.rs` 启动和 `on_changed` 里按索引写入 HUD 的 `Theme.noise-style`（0..4）。样式 1 / 2 / 4 使用 13-stop 渐变，每个 stop 调 `Theme.warped-paper-color*`（`ui/theme.slint`：Liquid = 2 层 value-noise 低频相位位移；Aurora = 平滑正弦相位位移 + 白色光幕；Marble = 嵌套 fbm 相位扭曲；噪声插值为 quintic，时间漂移周期 45 s / 60 s，都能整除 2340 s 回绕）；`none` 与 `grain` 用原来的 3-stop 渐变。`grain` 额外把 `src/grain.rs` 生成的一枚 96×96 黑白颗粒贴图（`MainWindow.grain-image` → `HoverButton`，`horizontal-tiling` / `vertical-tiling: repeat`，不透明度 0.09）平铺在每行上。旧配置里的布尔 `gradient_noise` 由 `config.rs::migrate_legacy_noise` 迁移（false → none，true → liquid）。设置窗口自己的 accent 不是 `warped-*`，不受影响。换配色/换风格会重算渐变，无需重启。
 ## 构建与测试
 
 ```powershell
 cargo run                 # debug：带控制台、可被 GDI 截图（HUD 不设防截图）
 cargo build --release     # 无控制台；make_overlay 会设 WDA_EXCLUDEFROMCAPTURE
-cargo test                # 33 个单元测试（纯逻辑，不启动 UI）
+cargo test                # 37 个单元测试（纯逻辑，不启动 UI）
 cargo fmt -- --check
 ```
 
@@ -376,7 +378,7 @@ cargo fmt -- --check
 - **加一个 HUD 按钮**：`hud/buttons.rs` 加枚举变体 + `label_key/badge_key`（或 `#[strum]` 属性）+ `run()` 映射 Action → `hud/actions.rs` 加处理分支 → `locales/en.yml`、`zh-CN.yml` 加文案 → `README.md`/`README-zh.md` 的按钮表里补一行。
 - **加一个设置项**：`settings/config.rs` 的结构体字段 + `Default` + `sanitized()` 范围 + `set()` 的键路由 → `settings.slint` 加控件与回调 → `settings/mod.rs::fill()` 填值/文案 → `locales/*.yml` 标签 → README 配置表。
 - **加一种语言**：`locales/<locale>.yml` + `i18n::LANGUAGES` 注册（设置窗口自动列出）。
-- **加一个渐变配色方案**：`ui/theme.slint` 的 `ThemeScheme` 加变体 + `paper-color` 分支 → `src/theme.rs` 的 `ALL`/`id`/`name_key`/`index`/`next`（都是穷尽 match，漏了会编译报错）→ `locales/en.yml`、`locales/zh-CN.yml` 的 `theme.scheme.<id>` 显示名 → README 的配置说明。
+- **加一个渐变配色方案**：`ui/theme.slint` 的 `ThemeScheme` 加变体 + `paper-color` 分支 → `src/theme.rs` 的 `ALL`/`id`/`name_key`/`index`（都是穷尽 match，漏了会编译报错）→ `locales/en.yml`、`locales/zh-CN.yml` 的 `theme.scheme.<id>` 显示名 → README 的配置说明。
 - **实现占位功能**（Keycast / Focus / Hide）：主要改 `hud/buttons.rs::run()` + `hud/actions.rs` + 对应模块（keycast 是一个与 HUD 同风格的 overlay 窗口，但不贴右边缘，见 `keycast/mod.rs` 注释）。
 - **改 HUD 尺寸/布局常量时同步的地方**：`ui/main.slint` 的 `button-height`/`glow-room`/`top-pad` 等 ↔ `hud/glow.rs` 的 `BUTTON_HEIGHT`/`GLOW_MARGIN`（遮罩必须和按钮对齐）↔ `ui/button.slint` 的 `glow-margin`；`hud/glow.rs` 的圆角/内坡常量只影响观感。
 - **改窗口动作**：在 `window/mod.rs` 的 `*_of_focused_window` 入口统一处理焦点归还与 `keep_on_top`；需要新建/还原状态时，按第 4 节"只撤销自己改的"来写。

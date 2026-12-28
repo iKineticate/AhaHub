@@ -307,6 +307,11 @@ export component SettingsWindow inherits Window {
     in property <int> terminal-index: 0;
     in property <string> terminal-hint: "Choose which terminal the Terminal row opens.";
     in property <string> ripple-label: "Water ripple animation";
+    in property <string> noise-label: "Noise style";
+    // Names of `crate::theme::NOISE_STYLES`, in list order; the selected one is
+    // `noise-style-index` (written as hud.noise_style).
+    in property <[string]> noise-style-names: [];
+    in property <int> noise-style-index: 1;
     in property <string> remote-auto-label: "Connect to the last saved computer automatically";
     in property <string> remote-hint: "When off, the Remote Desktop row only opens the connection window, without connecting.";
     in property <[string]> hud-labels: ["Distance from right edge (logical px)"];
@@ -583,6 +588,16 @@ export component SettingsWindow inherits Window {
                                 active: root.scheme-index == i;
                                 accent: root.accent;
                                 clicked => { root.setting-changed("hud.scheme", i); }
+                            }
+                            Text {
+                                text: root.noise-label;
+                                color: Palette.foreground;
+                            }
+                            for name[i] in root.noise-style-names : ChoiceItem {
+                                label: name;
+                                active: root.noise-style-index == i;
+                                accent: root.accent;
+                                clicked => { root.setting-changed("hud.noise_style", i); }
                             }
 
                             Rectangle {

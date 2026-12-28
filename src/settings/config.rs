@@ -92,6 +92,9 @@ pub struct HudSettings {
     /// then an installed third-party terminal, then the system console;
     /// otherwise one of the ids from `crate::launcher::terminal_choices`.
     pub terminal: String,
+    /// Noise style of the flowing gradient (`"none"`, `"liquid"`, `"aurora"`,
+    /// `"grain"`, `"marble"`; see `crate::theme::NOISE_STYLES`).
+    pub noise_style: String,
 }
 
 impl Default for HudSettings {
@@ -104,6 +107,7 @@ impl Default for HudSettings {
             ripple: false,
             remote_auto_connect: true,
             terminal: "auto".into(),
+            noise_style: crate::theme::DEFAULT_NOISE_STYLE.into(),
         }
     }
 }
@@ -139,6 +143,9 @@ impl Config {
         }
         if crate::theme::from_id(&self.hud.scheme).is_none() {
             self.hud.scheme = crate::theme::id(crate::theme::DEFAULT).into();
+        }
+        if !crate::theme::is_known_noise_style(&self.hud.noise_style) {
+            self.hud.noise_style = crate::theme::DEFAULT_NOISE_STYLE.into();
         }
         let defaults = Config::default();
         if !crate::launcher::is_known_terminal(&self.hud.terminal) {
@@ -256,6 +263,10 @@ pub fn set(name: &str, value: i32) -> Config {
                     .and_then(|index| choices.get(index).map(|(id, _)| (*id).to_string()))
                     .unwrap_or_else(|| "auto".into());
             }
+            // The settings window's noise-style list reports the list index.
+            "hud.noise_style" => {
+                config.hud.noise_style = crate::theme::noise_style_id_at(value).into()
+            }
             "hud.screen_margin" => config.hud.screen_margin = value,
             // The settings window's scheme list reports the list index.
             "hud.scheme" => config.hud.scheme = crate::theme::id_at(value).into(),
@@ -285,6 +296,7 @@ fn load() -> Config {
         Ok(text) => match toml::from_str::<toml::Table>(&text) {
             Ok(mut table) => {
                 migrate_legacy_scheme(&mut table);
+                migrate_legacy_noise(&mut table);
                 match table.try_into::<Config>() {
                     Ok(config) => config.sanitized(),
                     Err(error) => {
@@ -322,6 +334,25 @@ fn migrate_legacy_scheme(table: &mut toml::Table) {
         "scheme".into(),
         toml::Value::String(crate::theme::id_at(index).into()),
     );
+}
+
+/// Older versions had a boolean `gradient_noise` switch. Map it onto the new
+/// `noise_style` choice: off -> "none", on -> "liquid".
+fn migrate_legacy_noise(table: &mut toml::Table) {
+    let Some(hud) = table.get_mut("hud").and_then(toml::Value::as_table_mut) else {
+        return;
+    };
+    if hud.contains_key("noise_style") {
+        return;
+    }
+    let Some(enabled) = hud.get("gradient_noise").and_then(toml::Value::as_bool) else {
+        return;
+    };
+    hud.insert(
+        "noise_style".into(),
+        toml::Value::String(if enabled { "liquid" } else { "none" }.into()),
+    );
+    hud.remove("gradient_noise");
 }
 
 fn save(config: &Config) -> std::io::Result<()> {
@@ -370,6 +401,36 @@ mod tests {
         assert_eq!(config.clone().sanitized().hud.terminal, "auto");
         config.hud.terminal = "alacritty".into();
         assert_eq!(config.sanitized().hud.terminal, "alacritty");
+    }
+
+    #[test]
+    fn noise_style_defaults_to_liquid_and_rejects_unknown_ids() {
+        assert_eq!(HudSettings::default().noise_style, "liquid");
+        let mut config = Config::default();
+        config.hud.noise_style = "definitely-not-a-noise".into();
+        assert_eq!(config.clone().sanitized().hud.noise_style, "liquid");
+        config.hud.noise_style = "aurora".into();
+        assert_eq!(config.sanitized().hud.noise_style, "aurora");
+    }
+
+    #[test]
+    fn legacy_gradient_noise_switch_migrates_to_a_style() {
+        let mut table: toml::Table = toml::from_str("[hud]\ngradient_noise = false\n").unwrap();
+        migrate_legacy_noise(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.noise_style, "none");
+
+        let mut table: toml::Table = toml::from_str("[hud]\ngradient_noise = true\n").unwrap();
+        migrate_legacy_noise(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.noise_style, "liquid");
+
+        // A new-style value wins over the legacy switch.
+        let mut table: toml::Table =
+            toml::from_str("[hud]\ngradient_noise = true\nnoise_style = \"marble\"\n").unwrap();
+        migrate_legacy_noise(&mut table);
+        let config: Config = table.try_into().unwrap();
+        assert_eq!(config.hud.noise_style, "marble");
     }
 
     #[test]

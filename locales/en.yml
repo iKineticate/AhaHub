@@ -70,6 +70,7 @@ settings:
     flow-speed: "Flow speed (percent)"
   hud:
     ripple: "Water ripple animation"
+    noise_style: "Noise style"
     margin: "Distance from right edge (logical px)"
   remote:
     auto: "Connect to the last saved computer automatically"
@@ -94,3 +95,11 @@ theme:
     rosy-celestial: "Rosy Celestial"
     prism: "Prism"
     pulse: "Pulse"
+
+noise:
+  style:
+    none: "Off"
+    liquid: "Liquid flow"
+    aurora: "Aurora veils"
+    grain: "Fine grain"
+    marble: "Marble swirl"

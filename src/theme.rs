@@ -87,6 +87,59 @@ pub fn names() -> impl Iterator<Item = String> {
     ALL.into_iter().map(display_name)
 }
 
+/// Noise styles offered in the settings, in display order. The list order must
+/// match the `Theme.noise-style` integers in `ui/theme.slint`
+/// (0 none, 1 liquid, 2 aurora, 3 grain, 4 marble).
+pub const NOISE_STYLES: [&str; 5] = ["none", "liquid", "aurora", "grain", "marble"];
+
+/// The noise style used when the config has no (valid) value.
+pub const DEFAULT_NOISE_STYLE: &str = "liquid";
+
+fn noise_name_key(id: &str) -> &'static str {
+    match id {
+        "none" => "noise.style.none",
+        "liquid" => "noise.style.liquid",
+        "aurora" => "noise.style.aurora",
+        "grain" => "noise.style.grain",
+        "marble" => "noise.style.marble",
+        _ => "noise.style.liquid",
+    }
+}
+
+/// Display names of [`NOISE_STYLES`] in the current language, in list order.
+pub fn noise_style_names() -> impl Iterator<Item = String> {
+    NOISE_STYLES
+        .into_iter()
+        .map(|id| rust_i18n::t!(noise_name_key(id)).to_string())
+}
+
+/// Whether `id` is a noise style the config may store.
+pub fn is_known_noise_style(id: &str) -> bool {
+    NOISE_STYLES.contains(&id)
+}
+
+/// Position of a noise style id in [`NOISE_STYLES`]: what the settings list
+/// sends back. Unknown ids map to the default style.
+pub fn noise_style_index(id: &str) -> i32 {
+    NOISE_STYLES
+        .iter()
+        .position(|candidate| *candidate == id)
+        .unwrap_or_else(|| {
+            NOISE_STYLES
+                .iter()
+                .position(|candidate| *candidate == DEFAULT_NOISE_STYLE)
+                .unwrap_or(0)
+        }) as i32
+}
+
+/// The noise style id at `index`, or the default style's id.
+pub fn noise_style_id_at(index: i32) -> &'static str {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| NOISE_STYLES.get(index).copied())
+        .unwrap_or(DEFAULT_NOISE_STYLE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,6 +182,21 @@ mod tests {
                 "{locale} has duplicate scheme names"
             );
         }
+    }
+
+    #[test]
+    fn noise_style_ids_round_trip() {
+        for (index, id) in NOISE_STYLES.iter().enumerate() {
+            assert!(is_known_noise_style(id));
+            assert_eq!(noise_style_index(id), index as i32);
+            assert_eq!(noise_style_id_at(index as i32), *id);
+        }
+        assert!(!is_known_noise_style("nope"));
+        assert_eq!(
+            noise_style_index("nope"),
+            noise_style_index(DEFAULT_NOISE_STYLE)
+        );
+        assert_eq!(noise_style_id_at(-1), DEFAULT_NOISE_STYLE);
     }
 
     #[test]

@@ -53,6 +53,8 @@ export component MainWindow inherits Window {
     // Per-row glow masks (alpha images generated in Rust), same order as
     // `buttons`. Empty until the first width measurement arrives.
     in property <[image]> glow-masks;
+    // Tiled black/white film-grain texture (Settings: Hub → Noise style → Fine grain).
+    in property <image> grain-image;
     property <image> no-glow;
     in property <float> flow-time: 0.0;
     // Water-ripple animation switch (default off).
@@ -150,12 +152,29 @@ export component MainWindow inherits Window {
         property <float> bvc: (self.y + self.height / 2) / root.paper-height;
         property <float> bv1: (self.y + self.height) / root.paper-height;
 
-        background: @linear-gradient(
-            135deg,
-            Theme.paper-color(bu, bv0, root.flow-time, Theme.scheme) 0%,
-            Theme.paper-color(bu, bvc, root.flow-time, Theme.scheme) 50%,
-            Theme.paper-color(bu, bv1, root.flow-time, Theme.scheme) 100%
-        );
+        background: Theme.noise-warps-gradient(Theme.noise-style)
+            ? @linear-gradient(
+                135deg,
+                Theme.warped-paper-color(bu, bv0, root.flow-time, Theme.scheme) 0%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.0833, root.flow-time, Theme.scheme) 8.33%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.1667, root.flow-time, Theme.scheme) 16.67%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.25, root.flow-time, Theme.scheme) 25%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.3333, root.flow-time, Theme.scheme) 33.33%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.4167, root.flow-time, Theme.scheme) 41.67%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.5, root.flow-time, Theme.scheme) 50%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.5833, root.flow-time, Theme.scheme) 58.33%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.6667, root.flow-time, Theme.scheme) 66.67%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.75, root.flow-time, Theme.scheme) 75%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.8333, root.flow-time, Theme.scheme) 83.33%,
+                Theme.warped-paper-color(bu, bv0 + (bv1 - bv0) * 0.9167, root.flow-time, Theme.scheme) 91.67%,
+                Theme.warped-paper-color(bu, bv1, root.flow-time, Theme.scheme) 100%
+            )
+            : @linear-gradient(
+                135deg,
+                Theme.paper-color(bu, bv0, root.flow-time, Theme.scheme) 0%,
+                Theme.paper-color(bu, bvc, root.flow-time, Theme.scheme) 50%,
+                Theme.paper-color(bu, bv1, root.flow-time, Theme.scheme) 100%
+            );
 
         pulse := Rectangle {
             x: 0px;
@@ -177,6 +196,7 @@ export component MainWindow inherits Window {
         measure-tick: root.measure-tick;
         show-in: root.show-in;
         glow-image: idx < root.glow-masks.length ? root.glow-masks[idx] : root.no-glow;
+        grain-image: root.grain-image;
         flow-time: root.flow-time;
         flow-wrap: root.flow-wrap;
         scheme: Theme.scheme;
@@ -213,4 +233,3 @@ export component MainWindow inherits Window {
     }
 
 }
-

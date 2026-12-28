@@ -70,6 +70,7 @@ settings:
     flow-speed: "流动速度（百分比）"
   hud:
     ripple: "水波涟漪动画"
+    noise_style: "噪音风格"
     margin: "距右边缘距离（逻辑像素）"
   remote:
     auto: "自动连接上次保存的计算机"
@@ -94,3 +95,11 @@ theme:
     rosy-celestial: "粉霞天女"
     prism: "棱镜"
     pulse: "脉冲"
+
+noise:
+  style:
+    none: "关闭"
+    liquid: "液体流动"
+    aurora: "极光光幕"
+    grain: "细颗粒"
+    marble: "大理石流纹"

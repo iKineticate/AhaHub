@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod grain;
 mod hud;
 mod i18n;
 mod keycast;
@@ -38,6 +39,11 @@ fn main() -> Result<()> {
     let ui = MainWindow::new()?;
     ui.global::<Theme>()
         .set_scheme(theme::resolve(&settings::config::get().hud.scheme));
+    ui.global::<Theme>()
+        .set_noise_style(theme::noise_style_index(
+            &settings::config::get().hud.noise_style,
+        ));
+    ui.set_grain_image(grain::make_image());
     ui.set_ripple_enabled(settings::config::get().hud.ripple);
 
     // Build the button model. The initial order is a rough guess; the real
@@ -247,6 +253,8 @@ fn main() -> Result<()> {
                         }
                         ui.global::<Theme>()
                             .set_scheme(theme::resolve(&config.hud.scheme));
+                        ui.global::<Theme>()
+                            .set_noise_style(theme::noise_style_index(&config.hud.noise_style));
                         ui.set_ripple_enabled(config.hud.ripple);
                         if let Ok(hud_window) = slint_window::to_hwnd(&ui) {
                             if let Err(e) = hud::ensure_docked(hud_window, config.hud.screen_margin)

@@ -103,6 +103,8 @@ export component HoverButton inherits Rectangle {
     // A smooth rounded-rectangle falloff mask (made in Rust) colorized with the
     // flowing gradient: soft, rectangular, and never a solid body.
     in property <image> glow-image;
+    // Tiled black/white film-grain texture for the Grain noise style.
+    in property <image> grain-image;
     in property <length> glow-margin: 32px;
     // Water ripples: painted above the glow and below the text, clipped to the row.
     in property <bool> ripple-enabled: false;
@@ -134,12 +136,29 @@ export component HoverButton inherits Rectangle {
         property <float> gvc: (root.y + self.y + self.height / 2) / paper-height;
         property <float> gu1: (root.x + self.x + self.width) / paper-width;
         property <float> gv1: (root.y + self.y + self.height) / paper-height;
-        colorize: @linear-gradient(
-            135deg,
-            Theme.paper-color-alpha(gu0, gv0, flow-time, root.glow-gain, root.scheme) 0%,
-            Theme.paper-color-alpha(guc, gvc, flow-time, root.glow-gain, root.scheme) 50%,
-            Theme.paper-color-alpha(gu1, gv1, flow-time, root.glow-gain, root.scheme) 100%
-        );
+        colorize: Theme.noise-warps-gradient(Theme.noise-style)
+            ? @linear-gradient(
+                135deg,
+                Theme.warped-paper-color-alpha(gu0, gv0, flow-time, root.glow-gain, root.scheme) 0%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.0833, gv0 + (gv1 - gv0) * 0.0833, flow-time, root.glow-gain, root.scheme) 8.33%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.1667, gv0 + (gv1 - gv0) * 0.1667, flow-time, root.glow-gain, root.scheme) 16.67%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.25, gv0 + (gv1 - gv0) * 0.25, flow-time, root.glow-gain, root.scheme) 25%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.3333, gv0 + (gv1 - gv0) * 0.3333, flow-time, root.glow-gain, root.scheme) 33.33%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.4167, gv0 + (gv1 - gv0) * 0.4167, flow-time, root.glow-gain, root.scheme) 41.67%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.5, gv0 + (gv1 - gv0) * 0.5, flow-time, root.glow-gain, root.scheme) 50%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.5833, gv0 + (gv1 - gv0) * 0.5833, flow-time, root.glow-gain, root.scheme) 58.33%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.6667, gv0 + (gv1 - gv0) * 0.6667, flow-time, root.glow-gain, root.scheme) 66.67%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.75, gv0 + (gv1 - gv0) * 0.75, flow-time, root.glow-gain, root.scheme) 75%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.8333, gv0 + (gv1 - gv0) * 0.8333, flow-time, root.glow-gain, root.scheme) 83.33%,
+                Theme.warped-paper-color-alpha(gu0 + (gu1 - gu0) * 0.9167, gv0 + (gv1 - gv0) * 0.9167, flow-time, root.glow-gain, root.scheme) 91.67%,
+                Theme.warped-paper-color-alpha(gu1, gv1, flow-time, root.glow-gain, root.scheme) 100%
+            )
+            : @linear-gradient(
+                135deg,
+                Theme.paper-color-alpha(gu0, gv0, flow-time, root.glow-gain, root.scheme) 0%,
+                Theme.paper-color-alpha(guc, gvc, flow-time, root.glow-gain, root.scheme) 50%,
+                Theme.paper-color-alpha(gu1, gv1, flow-time, root.glow-gain, root.scheme) 100%
+            );
     }
 
     trail-clip := Rectangle {
@@ -201,12 +220,29 @@ export component HoverButton inherits Rectangle {
     property <color> text-c0: Theme.paper-color(u0, v0, flow-time, root.scheme);
     property <color> text-c1: Theme.paper-color(uc, vc, flow-time, root.scheme);
     property <color> text-c2: Theme.paper-color(u1, v1, flow-time, root.scheme);
-    property <brush> text-brush: @linear-gradient(
-        135deg,
-        text-c0 0%,
-        text-c1 50%,
-        text-c2 100%
-    );
+    property <brush> text-brush: Theme.noise-warps-gradient(Theme.noise-style)
+        ? @linear-gradient(
+            135deg,
+            Theme.warped-paper-color(u0, v0, flow-time, root.scheme) 0%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.0833, v0 + (v1 - v0) * 0.0833, flow-time, root.scheme) 8.33%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.1667, v0 + (v1 - v0) * 0.1667, flow-time, root.scheme) 16.67%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.25, v0 + (v1 - v0) * 0.25, flow-time, root.scheme) 25%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.3333, v0 + (v1 - v0) * 0.3333, flow-time, root.scheme) 33.33%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.4167, v0 + (v1 - v0) * 0.4167, flow-time, root.scheme) 41.67%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.5, v0 + (v1 - v0) * 0.5, flow-time, root.scheme) 50%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.5833, v0 + (v1 - v0) * 0.5833, flow-time, root.scheme) 58.33%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.6667, v0 + (v1 - v0) * 0.6667, flow-time, root.scheme) 66.67%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.75, v0 + (v1 - v0) * 0.75, flow-time, root.scheme) 75%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.8333, v0 + (v1 - v0) * 0.8333, flow-time, root.scheme) 83.33%,
+            Theme.warped-paper-color(u0 + (u1 - u0) * 0.9167, v0 + (v1 - v0) * 0.9167, flow-time, root.scheme) 91.67%,
+            Theme.warped-paper-color(u1, v1, flow-time, root.scheme) 100%
+        )
+        : @linear-gradient(
+            135deg,
+            text-c0 0%,
+            text-c1 50%,
+            text-c2 100%
+        );
 
     // ---- badge (secondary text) ----
     // A fixed two-tone gradient around the badge's own colour keeps its meaning
@@ -343,6 +379,19 @@ export component HoverButton inherits Rectangle {
 
     // The flow clock wraps every `flow-wrap` seconds (must match `FLOW_WRAP`
     // in `src/main.rs`), so the click ripple measures its age across that wrap.
+    // Fine-grain noise style: the gradient stays the smooth three-stop one and
+    // a small tiled speckle texture is laid over the row.
+    if Theme.noise-style == 3 : Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.grain-image;
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        opacity: 0.09;
+    }
+
     in property <float> flow-wrap: 2340.0;
     area := TouchArea {
         // Opacity does not stop hit-testing in Slint: gate the row on the
@@ -371,4 +420,3 @@ export component HoverButton inherits Rectangle {
         return 0px;
     }
 }
-

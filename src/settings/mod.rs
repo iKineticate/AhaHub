@@ -215,6 +215,13 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     ]));
     window.set_hud_labels(strings(vec![tr("settings.hud.margin")]));
     window.set_ripple_label(tr("settings.hud.ripple"));
+    window.set_noise_label(tr("settings.hud.noise_style"));
+    window.set_noise_style_names(strings(
+        crate::theme::noise_style_names()
+            .map(SharedString::from)
+            .collect(),
+    ));
+    window.set_noise_style_index(crate::theme::noise_style_index(&config.hud.noise_style));
     window.set_remote_auto_label(tr("settings.remote.auto"));
     window.set_remote_hint(tr("settings.remote.hint"));
     window.set_language_hint(tr("settings.language.hint"));
