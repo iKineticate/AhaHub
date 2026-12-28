@@ -164,7 +164,7 @@ flowchart TD
 6. 构建按钮：`hud::sorted_buttons()`（按文本视觉宽度粗排）→ `hud::to_row` → `buttons` 模型；`glow-masks` 模型初始为空。
 7. 注册 `on_button_measured`：所有按钮回报宽度后按实测宽度降序排序、重建 `buttons` 与光晕遮罩、设置 `widest-button`，并在 **16 ms 后** `ensure_docked`（窗口宽度刚变化，右边缘要在同一帧对齐）。
 8. 创建设置窗口槽位 `Rc<RefCell<Option<SettingsWindow>>>`。
-9. 启动 flow 定时器（驱动 `flow-time`）：`FlowClock` 按“真实经过时间 × 当前速度”累计，改速度只影响之后的增速（不跳相位）；时钟在 `FLOW_WRAP = 2340 s` 处回绕（18 / 6.5 / 360÷38 / 9 / 4.5 的公倍数），传给 Slint 的 f32 始终较小；FPS 用 `Duration::from_nanos(1e9 / fps)` 精确设间隔，变化时 `Timer::set_interval` 原地改间隔，不重建回调、不丢时钟状态。
+9. 启动 flow 定时器（驱动 `flow-time`）：`FlowClock` 按“真实经过时间 × 当前速度”累计，改速度只影响之后的增速（不跳相位）；时钟在 `FLOW_WRAP = 2340 s` 处回绕（18 / 6.5 / 360÷38 / 9 / 4.5 的公倍数），传给 Slint 的 f32 始终较小；FPS 用 `Duration::from_nanos(1e9 / fps)` 精确设间隔，变化时 `Timer::set_interval` 原地改间隔，不重建回调、不丢时钟状态。计时器只读取缓存的 `HudSettings`（设置窗口变更回调里刷新），不再每 tick 克隆整个 `Config`。
 10. 注册 `on_button_clicked`：`ButtonId::from_code` → `hud::actions::run`；`OpenSettings` 由 `main` 里的设置窗口生命周期处理（见下）。
 11. 定时器：`setup` 每 8 ms 轮询 `to_hwnd`（最多 60 次，拿到句柄立刻 `make_overlay`、设空区域、`dock_right`、恢复焦点，并在窗口真正出现后启动 300 ms 的 `reveal`（`show_in = true` 播放入场动画））；`measure` 150 ms（`measure-tick = 1` 触发测量）；周期定时器 `redock` 250 ms（释放隐藏的设置窗口、scale 变化重建遮罩、`ensure_docked`、`keep_on_top`）。入场期间按钮的 `TouchArea` 关闭（`enabled: enter-opacity >= 0.98`），不可见按钮不会响应点击。
 12. **启动预定位**：在 `ui.run()` 之前用 `ui.get_startup_width()/height()`（`main.slint` 暴露的布局绑定，首次布局前可读）和 `hud::primary_screen_size()` / `system_dpi_scale()` 算出物理坐标，`ui.window().set_position(PhysicalPosition)`。winit 创建窗口时直接按这个位置建，第一帧可见时就在右边，不再先在默认位置闪一下。
@@ -294,10 +294,12 @@ flowchart TD
 
 - 四个细长**带状窗口**（top/bottom/left/right）而不是一个整窗透明的覆盖窗口：DWM 只在内容变化的区域重新合成，整窗 30 Hz 透明窗口会白白消耗 GPU。
 - 每个带窗口是 `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` 的 popup，用 Direct2D 渲染到 DIB（逐像素 alpha）再上传；z 序放在目标窗口**正下方**（`SetWindowPos(band, target, ...)`）。
-- 线程状态：`BORDER_THREAD: Mutex<Stopped|Running>` + `BorderThreadExit` 守卫；spawn/初始化失败会复位为 `Stopped`，下次 `attach` 重试。
+- 线程状态：`BORDER_THREAD: Mutex<Stopped|Running>` + `BorderThreadExit` 守卫；spawn/初始化失败会复位为 `Stopped`，下次 `attach` 重试。**空闲退出**：没有跟踪窗口且 `borders` 为空时，在 `BORDER_THREAD` 锁内复查 `TRACKED_WINDOWS` 为空后置 `Stopped`、`UnhookWinEvent` 并返回，线程/工厂/钩子不再常驻；`attach` 先入列再检查状态，线程退出后再次 `attach` 会起新线程。
+- 窗口类是进程级的、不注销：线程重启时 `register_class()` 容忍 `ERROR_CLASS_ALREADY_EXISTS`，其余错误照常上报。
 - 跟踪列表 `TRACKED_WINDOWS: Vec<TrackedWindow { address, process_id }>`；每 tick 用 `is_current()`（IsWindow + pid）清理失效/被复用的地址；`detach` 先隐藏带窗口再取消置顶。
-- 位置跟随意会通过 `SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE)`（出上下文、在本线程消息泵上投递）+ 重绘 tick（`border.frame_ms`，默认 33 ms，可设 8–200）。
-- Direct2D 设备丢失（`D2DERR_RECREATE_TARGET` / `DXGI_ERROR_DEVICE_REMOVED` / `RESET`）会重建渲染目标并重画；`Renderer::new` 失败时清理 DC/位图。
+- 位置跟随意会通过 `SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE)`（出上下文、在本线程消息泵上投递）+ 重绘 tick（`border.frame_ms`，默认 33 ms，可设 8–200）。tick 按 `next_tick` 调度（`next_tick += tick`，超时一整个周期时才重新对齐），平均周期等于 `frame_ms`（原来从处理完之后再等一个完整 tick，实际约 tick + 处理耗时）。
+- Direct2D 设备丢失（`D2DERR_RECREATE_TARGET` / `DXGI_ERROR_DEVICE_REMOVED` / `RESET`）会重建渲染目标并重画；`Renderer::new` 失败时清理 DC/位图。绘制失败/恢复日志按 band 单独记（`Band.failure_logged`），一个带失败不会吞掉另一个带的日志。
+- 每个带窗口的区域（`apply_band_region`）检查 GDI 区域创建/合并/`SetWindowRgn` 全部失败路径并释放，失败会记录警告；圆角半径先统一夹到 `min(radius, height/2)`，带布局、绘制和区域用同一个值（极小目标窗口不再出现形状不一致）。
 - 按**虚拟屏幕**（全部显示器）范围裁剪（`SM_XVIRTUALSCREEN` 等，保证最大化窗口的边框也留在屏幕内）；多显示器不同 DPI 时每 tick 重读目标 DPI 和 DWM 物理边界。
 
 ### 6. UIAccess 重启（超级置顶）
@@ -340,13 +342,13 @@ flowchart TD
 - HUD 窗口和整列一样大（含上下 44px 留白、窄行左侧的空白），默认整块都接收鼠标。`hud::region` 用 **`SetWindowRgn`** 把窗口形状设为“每行按钮 + `GLOW_MARGIN`（32 逻辑像素光晕）”的并集：区域外的点击由系统交给下面任意进程的窗口，按钮（连同光晕）照常响应。每行是**圆角矩形**，外圆角取光晕外圆角 `CORNER_RADIUS + GLOW_MARGIN`（14 + 32 = 46 逻辑像素，`CreateRoundRectRgn` 的角直径 92×scale），所以光晕矩形四角那些透明像素也不再挡鼠标。
 - 光晕必须算进区域：窗口区域**同时裁剪绘制**，只按按钮矩形设置会把光晕切出硬边（实测会切掉文字/光晕）。静止时区域就到这里（32px），**不含任何 hover 余量**。
 - 首次测量前窗口没有可用的形状：`make_overlay()` 之后立刻给窗口设一个**空区域**（既不绘制也不挡鼠标），首次测量完成后的真实区域会替换它；GD region 创建/合并失败都会记录并放弃（不再把 NULL 区域交给 `SetWindowRgn`）。
-- **hover 时按悬停行重建**：悬停行向左长 6px、命中区上下各扩 12px；其余行上下滑开 12px（`ease-out-back` 过冲约 10% ≈ 2px）。`main.slint` 的 `changed hovered-index` 通过 `hover-index-changed` 回调通知 Rust，`region::apply` 按当前悬停行重算：上方行向上、下方行向下各扩 12 + 2，悬停行向左扩 6、上下扩 6/2 + 12，静止矩形始终保留（滑动动画全程在区域内）；`hovered-index = -1` 时恢复静止形状。所以静止时区域最小，只有悬停那一瞬间才变大。
+- **hover 过渡期间区域取并集**：悬停行向左长 6px、命中区上下各扩 12px；其余行上下滑开 12px（`ease-out-back` 过冲约 10% ≈ 2px，动画 280 ms）。`main.slint` 的 `changed hovered-index` 通过 `hover-index-changed` 回调通知 Rust：先用 `region::apply_transition` 按**静止形状**给所有行上下各加 12+2、左加 6 的余量（覆盖任意新旧 hover 状态之间的全部行程，`hovered-index = -1` 的滑回同样处理），并用一个每次变化都重启的 320 ms `Timer` 在滑动结束后调用 `region::apply` 按当前悬停行恢复精确形状（上方行向上、下方行向下 12+2，悬停行左 6、上下 6/2+12）。所以静止时区域最小，只有 hover 变化的 ~320 ms 内命中区略大。只按新状态立即收紧会把还在旧位置回滑的行的外圈光晕切出硬边。
 - 区域坐标是**窗口相对**的物理像素，不是屏幕坐标（传屏幕坐标会把整个窗口裁空）。矩形来自 `main.slint` 暴露的 `row-top / row-height / row-gap / row-right-inset / row-width-base` 和实测行宽（最宽在前），Rust 不重复布局常量。
-- 重建时机：首次测量+排序完成（`button_measured` 排序回调）、语言切换（重建行 → 重新测量 → 同一个回调）、DPI/缩放变化（`redock` 定时器的 scale 分支）、hover 行变化（`hover-index-changed` 回调）与 `redock` 兜底。`row-width-base` 让窗口宽度变化不必等窗口真正 resize 就能算出按钮位置。
+- 重建时机：首次测量+排序完成（`button_measured` 排序回调）、语言切换（重建行 → 重新测量 → 同一个回调）、DPI/缩放变化（`redock` 定时器的 scale 分支）、hover 行变化（`hover-index-changed` 回调：先 `apply_transition`，320 ms settle 后 `apply`）与 `redock` 兜底。`row-width-base` 让窗口宽度变化不必等窗口真正 resize 就能算出按钮位置。
 - 冒烟验证（临时脚本）：空白处点击落到下层其它进程窗口、按钮照常触发动作、清掉区域后恢复；`GetWindowRgn` 为 `COMPLEXREGION`，静止包围盒约 `(0,18)–(368,894)`、悬停 Settings 时约 `(0,0)–(368,915)`；圆角区域下 Region 四角的透明像素 `PtInRegion` 为 false；hover 时顶部光晕不再被切。
 - **标题栏样式由 `make_overlay()` 负责**：winit 的无边框窗口在样式里仍留着 `WS_CAPTION | WS_BORDER`（靠 `WM_NCCALCSIZE` 去掉非客户区），激活或帧重算都可能把标题栏画出来。`make_overlay()` 在第一次 `SetWindowPos(SWP_FRAMECHANGED)` **之前**清掉 `WS_CAPTION | WS_BORDER | WS_THICKFRAME | WS_MAXIMIZEBOX`，并用 `GetWindowLongW` 读回校验（失败记录错误）；`region::apply()` 只构建并设置区域，不再碰窗口样式。
 - **初始化尽量早**：`main.rs` 的 setup 不再固定等 50ms，而是每 8ms 轮询一次 `to_hwnd`（最多 60 次），拿到 HWND 立刻 `make_overlay()`（`WS_EX_NOACTIVATE` + `WM_MOUSEACTIVATE` 子类化 + 清样式 + `SWP_FRAMECHANGED` + `TOPMOST`）、`apply_click_through_region(&ui, &[])` 设空区域、再 `dock_right`，最后 `focus::restore_foreground`。
-- **点击按钮/空白区又会“变出”标题栏**：winit 没有处理 `WM_MOUSEACTIVATE`，点击时 `DefWindowProc` 默认激活窗口（即使有 `WS_EX_NOACTIVATE`，实测点击后该窗口成了线程的活动窗口），Windows 随即在 `WM_NCACTIVATE` 时把标题栏画出来。`overlay_window::prevent_click_activation()` 在 `make_overlay()` 里子类化 HUD 窗口的 `WndProc`（其余消息用 `CallWindowProcW` 转发给 winit 原来的过程），对 `WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE`：鼠标消息照常送到（按钮可点），不再激活窗口，标题栏也就不回来。
+- **点击按钮/空白区又会“变出”标题栏**：winit 没有处理 `WM_MOUSEACTIVATE`，点击时 `DefWindowProc` 默认激活窗口（即使有 `WS_EX_NOACTIVATE`，实测点击后该窗口成了线程的活动窗口），Windows 随即在 `WM_NCACTIVATE` 时把标题栏画出来。`overlay_window::prevent_click_activation()` 在 `make_overlay()` 里子类化 HUD 窗口的 `WndProc`（其余消息用 `CallWindowProcW` 转发给 winit 原来的过程），对 `WM_MOUSEACTIVATE` 返回 `MA_NOACTIVATE`：鼠标消息照常送到（按钮可点），不再激活窗口，标题栏也就不回来。子类化记录 `PREVIOUS_WNDPROCS` 在窗口收到 `WM_NCDESTROY` 时清理，不再残留。
 ### 12. 主题配色 Global 是按窗口的
 
 - Slint 的 `global`（`Theme`）**每个窗口一份**（生成的代码里每个窗口根组件各建一个 `SharedGlobals`），所以 HUD 的 `ui.global::<Theme>().set_scheme(...)` 不会自动带给设置窗口。设置窗口的 accent / 标题渐变同样读 `Theme.scheme`，必须显式同步：
@@ -358,7 +360,7 @@ flowchart TD
 ```powershell
 cargo run                 # debug：带控制台、可被 GDI 截图（HUD 不设防截图）
 cargo build --release     # 无控制台；make_overlay 会设 WDA_EXCLUDEFROMCAPTURE
-cargo test                # 24 个单元测试（纯逻辑，不启动 UI）
+cargo test                # 29 个单元测试（纯逻辑，不启动 UI）
 cargo fmt -- --check
 ```
 
@@ -366,7 +368,7 @@ cargo fmt -- --check
 - release 配置：`lto = "fat"`、`codegen-units = 1`、`opt-level = "z"`、`panic = "abort"`、`strip = true`。
 - `SLINT_STYLE=fluent-light`（或 `fluent-dark`）在编译时切换 Slint 基础控件风格，用来在没有系统主题的环境里验证浅色/深色；改完记得用默认环境重新编译。
 - 测试范围与边界：
-  - **单元测试**（`cargo test`）：配置 sanitize（NaN/越界/透明度顺序/语言回退）、`alpha_from_percent`、i18n 表与回退、光晕遮罩尺寸与 scale clamp、`ButtonId` code 往返、宽度排序、窗口区域矩形（含 DPI 缩放与 hover 动画余量）。改这些纯逻辑后跑一遍。
+- **单元测试**（`cargo test`）：配置 sanitize（NaN/越界/透明度顺序/语言回退）、`alpha_from_percent`、i18n 表与回退、光晕遮罩尺寸与 scale clamp、`ButtonId` code 往返、宽度排序、窗口区域矩形（含 DPI 缩放、hover 动画余量与 hover 过渡区域）。改这些纯逻辑后跑一遍。
   - **实机/脚本冒烟**（单元测试覆盖不到 Win32 行为）：启动位置（第一帧就在右边缘）、HUD 点击各动作、Transparent 循环 204→128→不透明、Overlay 进入后 `WM_CLOSE` HUD 能还原目标窗口、Top 置顶/取消 + 边框 bands 出现/消失、设置窗口打开/关闭/语言切换、DPI 切换后遮罩重建（启动时可用 `SLINT_SCALE_FACTOR` 看不同缩放下的遮罩；运行中改 Windows 显示缩放应看到 `redock` 定时器重建遮罩）、HUD 空白区点击穿透（点空白处由下层其它进程窗口收到、点按钮照常、语言切换后区域跟着行宽变化；hover 时区域跟随行位移/增长，顶部光晕不被切）。
   - 已知注意：release 版通常会经 UIAccess 重启（进程已带 UIAccess 时不重启），且 HUD 设了防截图 → 自动截图请用 debug 版；调试输出在 debug 控制台里。
 

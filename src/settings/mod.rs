@@ -130,20 +130,34 @@ fn activate(window: &SettingsWindow) {
         let _ = SetForegroundWindow(hwnd);
         let _ = AttachThreadInput(current_thread, foreground_thread, false);
 
-        if GetForegroundWindow() != hwnd {
-            // The foreground lock can still refuse the switch when another
-            // application holds it. Tapping Alt lifts the lock for the next
-            // SetForegroundWindow call, which is the usual way around it.
-            keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
-            keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
-            // Give the system a moment to process the tap before the switch.
-            std::thread::sleep(std::time::Duration::from_millis(80));
-            let _ = SetForegroundWindow(hwnd);
+        if GetForegroundWindow() == hwnd {
+            return;
         }
-        if GetForegroundWindow() != hwnd {
-            log::warn!("settings window could not take the foreground");
-        }
+
+        // The foreground lock can still refuse the switch when another
+        // application holds it. Tapping Alt lifts the lock for the next
+        // SetForegroundWindow call, which is the usual way around it.
+        keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
     }
+    // Give the system a moment to process the tap before the switch. This
+    // runs on the UI thread (called from a Slint timer), so wait on another
+    // timer instead of sleeping: a sleep would freeze the HUD animation.
+    let weak = window.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        let Ok(hwnd) = crate::slint_window::to_hwnd(&window) else {
+            return;
+        };
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+            if GetForegroundWindow() != hwnd {
+                log::warn!("settings window could not take the foreground");
+            }
+        }
+    });
 }
 
 /// A translated string for a Slint property.

@@ -18,8 +18,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongW, GetWindowRect, HWND_TOPMOST, IsIconic, IsWindowVisible, MA_NOACTIVATE,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowDisplayAffinity,
     SetWindowLongPtrW, SetWindowLongW, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WM_MOUSEACTIVATE,
-    WNDPROC, WS_BORDER, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_MAXIMIZEBOX, WS_THICKFRAME,
+    WM_NCDESTROY, WNDPROC, WS_BORDER, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
 };
 
 /// Turns the window into a desktop overlay: no taskbar button, no Alt-Tab
@@ -144,7 +144,7 @@ unsafe extern "system" fn window_proc(
         .iter()
         .find(|(handle, _)| *handle == window.0 as isize)
         .map(|(_, previous)| *previous);
-    match previous {
+    let result = match previous {
         Some(previous) => {
             // SAFETY: the stored value is the procedure that was installed on
             // this window before the subclass; it is called with the original
@@ -153,7 +153,16 @@ unsafe extern "system" fn window_proc(
             unsafe { CallWindowProcW(original, window, message, wparam, lparam) }
         }
         None => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    };
+    if message == WM_NCDESTROY {
+        // The window is gone: drop its record (and the previous procedure kept
+        // with it) instead of keeping one entry per window ever subclassed.
+        PREVIOUS_WNDPROCS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(handle, _)| *handle != window.0 as isize);
     }
+    result
 }
 
 /// Keeps `window` on top: raises it back to the top of the topmost band when

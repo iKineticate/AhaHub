@@ -1,5 +1,3 @@
-// Release builds are a GUI app: no console window. Debug builds keep the
-// console so logs stay visible while working on the overlay.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
@@ -125,14 +123,20 @@ fn main() -> Result<()> {
         }
     });
 
-    // Hovering a row grows it and slides the other rows away. Rebuild the
-    // region for the hovered row so the moving glow stays unclipped while the
-    // resting region stays tight (no hover slack). `-1` restores the rest
-    // shape.
+    // Hovering a row grows it and slides the other rows away (280 ms). While
+    // that animation plays the region has to cover where the rows are coming
+    // from as well as where they are going: rebuilding it for the new hover
+    // state alone clipped the moving rows' glow halo at a hard edge. Give
+    // every row the full slide range during the transition, then restore the
+    // exact shape once the animation has settled. `-1` (pointer left) plays
+    // the same slide back, so it uses the same path.
+    const REGION_SETTLE: Duration = Duration::from_millis(320);
+    let region_settle = Rc::new(Timer::default());
     ui.on_hover_index_changed({
         let weak = ui.as_weak();
         let defs = defs_rc.clone();
         let measured_by_code = measured_by_code.clone();
+        let settle = region_settle.clone();
         move |_index| {
             let Some(ui) = weak.upgrade() else {
                 return;
@@ -144,13 +148,36 @@ fn main() -> Result<()> {
             let Some(widths) = widths else {
                 return;
             };
-            apply_click_through_region(&ui, &widths);
+            apply_click_through_region_transition(&ui, &widths);
+            // Restart on every change: a quick row-to-row move keeps the
+            // generous shape until the last slide has finished.
+            let weak = ui.as_weak();
+            let defs = defs.clone();
+            let measured_by_code = measured_by_code.clone();
+            settle.start(TimerMode::SingleShot, REGION_SETTLE, move || {
+                let Some(ui) = weak.upgrade() else {
+                    return;
+                };
+                let widths = {
+                    let measured = measured_by_code.borrow();
+                    measured_row_widths(&defs, &measured)
+                };
+                if let Some(widths) = widths {
+                    apply_click_through_region(&ui, &widths);
+                }
+            });
         }
     });
 
     // The settings window, while open. Held here so it stays alive after the
     // click handler returns; the flow timer also drives its theme accent.
     let settings_window: Rc<RefCell<Option<SettingsWindow>>> = Rc::new(RefCell::new(None));
+
+    // The flow timer runs at 24-120 Hz and only needs the HUD settings. Cache
+    // them here instead of cloning the whole Config (strings included) every
+    // tick; the settings window's change callback refreshes the cache.
+    let flow_settings: Rc<RefCell<settings::config::HudSettings>> =
+        Rc::new(RefCell::new(settings::config::get().hud));
 
     // Drive the flowing-gradient clock. The settings window can change both
     // the frame rate and the flow's speed; the timer picks both up live, and
@@ -162,11 +189,13 @@ fn main() -> Result<()> {
         ui.as_weak(),
         flow_interval.clone(),
         settings_window.clone(),
+        flow_settings.clone(),
     );
 
     ui.on_button_clicked({
         let weak = ui.as_weak();
         let settings_window = settings_window.clone();
+        let flow_settings = flow_settings.clone();
         move |code| {
             let Some(ui) = weak.upgrade() else {
                 return;
@@ -189,11 +218,13 @@ fn main() -> Result<()> {
                     let defs_for_language = defs_rc.clone();
                     let measured_for_language = measured_by_code.clone();
                     let sort_done_for_language = width_sort_done.clone();
+                    let flow_settings_for_changed = flow_settings.clone();
                     let on_changed: Rc<dyn Fn()> = Rc::new(move || {
                         let Some(ui) = hud.upgrade() else {
                             return;
                         };
                         let config = settings::config::get();
+                        *flow_settings_for_changed.borrow_mut() = config.hud.clone();
                         // A new language: rebuild the rows with the new labels and
                         // re-measure them, so the width sort and glow masks follow
                         // the (differently wide) translated text.
@@ -458,13 +489,7 @@ fn apply_click_through_region(ui: &MainWindow, widths: &[f32]) {
     let Ok(hud_window) = slint_window::to_hwnd(ui) else {
         return;
     };
-    let layout = hud::region::RowLayout {
-        top: ui.get_row_top(),
-        height: ui.get_row_height(),
-        gap: ui.get_row_gap(),
-        right_inset: ui.get_row_right_inset(),
-        width_base: ui.get_row_width_base(),
-    };
+    let layout = region_layout(ui);
     let hover = usize::try_from(ui.get_hovered_index()).ok();
     if let Err(e) = hud::region::apply(
         hud_window,
@@ -474,6 +499,35 @@ fn apply_click_through_region(ui: &MainWindow, widths: &[f32]) {
         hover,
     ) {
         log::error!("click-through region failed: {e}");
+    }
+}
+
+/// The window region while a hover transition is playing: every row gets the
+/// full slide range, so a row that is still at its old offset keeps its glow
+/// halo inside the region. The exact shape is restored by the settle timer in
+/// the hover callback.
+fn apply_click_through_region_transition(ui: &MainWindow, widths: &[f32]) {
+    let Ok(hud_window) = slint_window::to_hwnd(ui) else {
+        return;
+    };
+    if let Err(e) = hud::region::apply_transition(
+        hud_window,
+        widths,
+        region_layout(ui),
+        hud::dpi_scale(hud_window),
+    ) {
+        log::error!("click-through region (transition) failed: {e}");
+    }
+}
+
+/// The row layout the Slint window reports, in logical pixels.
+fn region_layout(ui: &MainWindow) -> hud::region::RowLayout {
+    hud::region::RowLayout {
+        top: ui.get_row_top(),
+        height: ui.get_row_height(),
+        gap: ui.get_row_gap(),
+        right_inset: ui.get_row_right_inset(),
+        width_base: ui.get_row_width_base(),
     }
 }
 
@@ -534,19 +588,22 @@ fn start_flow_timer(
     weak: slint::Weak<MainWindow>,
     interval: Rc<Cell<Duration>>,
     settings_window: Rc<RefCell<Option<SettingsWindow>>>,
+    flow_settings: Rc<RefCell<settings::config::HudSettings>>,
 ) {
-    let current = settings::config::get().hud.flow_interval();
+    let current = flow_settings.borrow().flow_interval();
     interval.set(current);
     let mut clock = FlowClock::new();
     let timer_for_callback = timer.clone();
     timer.start(TimerMode::Repeated, current, move || {
-        let hud_settings = settings::config::get().hud;
-        let wanted = hud_settings.flow_interval();
+        let (wanted, speed) = {
+            let hud_settings = flow_settings.borrow();
+            (hud_settings.flow_interval(), hud_settings.flow_speed)
+        };
         if wanted != interval.get() {
             interval.set(wanted);
             timer_for_callback.set_interval(wanted);
         }
-        let flow_time = clock.advance(Instant::now(), hud_settings.flow_speed) as f32;
+        let flow_time = clock.advance(Instant::now(), speed) as f32;
         if let Some(ui) = weak.upgrade() {
             ui.set_flow_time(flow_time);
         }

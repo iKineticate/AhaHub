@@ -98,6 +98,26 @@ pub fn region_rects(
         .collect()
 }
 
+/// Region rectangles while a hover transition is playing: the resting shape of
+/// every row plus the full slide range of the hover animation in both
+/// directions and the hover grow to the left. A row can still be at its *old*
+/// offset while the region already follows the new hover state (or `-1`), so
+/// the new-state boxes alone would cut the moving glow at a hard edge. The
+/// 280 ms slide (`ease-out-back` overshoot included) stays inside these boxes;
+/// the app restores the exact shape after a 320 ms settle timer.
+pub fn transition_rects(
+    widths: &[f32],
+    layout: RowLayout,
+    scale: f32,
+) -> Vec<(i32, i32, i32, i32)> {
+    let grow_left = (HOVER_GROW * scale).round() as i32;
+    let slide = ((HOVER_SPREAD + HOVER_OVERSHOOT) * scale).round() as i32;
+    region_rects(widths, layout, scale, None)
+        .into_iter()
+        .map(|(x0, y0, x1, y1)| (x0 - grow_left, y0 - slide, x1, y1 + slide))
+        .collect()
+}
+
 /// Corner diameter of the rounded region row boxes, in physical pixels: the
 /// glow's core radius plus its halo margin, doubled for `CreateRoundRectRgn`.
 fn corner_diameter(scale: f32) -> i32 {
@@ -115,7 +135,26 @@ pub fn apply(
     scale: f32,
     hover: Option<usize>,
 ) -> Result<(), String> {
-    let rects = region_rects(widths, layout, scale, hover);
+    apply_rects(
+        hud_window,
+        &region_rects(widths, layout, scale, hover),
+        scale,
+    )
+}
+
+/// Shapes the window for the duration of a hover transition: the rows plus the
+/// full slide range and hover grow (see [`transition_rects`]). Restoring the
+/// exact shape after the animation is the caller's job (`apply`).
+pub fn apply_transition(
+    hud_window: HWND,
+    widths: &[f32],
+    layout: RowLayout,
+    scale: f32,
+) -> Result<(), String> {
+    apply_rects(hud_window, &transition_rects(widths, layout, scale), scale)
+}
+
+fn apply_rects(hud_window: HWND, rects: &[(i32, i32, i32, i32)], scale: f32) -> Result<(), String> {
     let corner = corner_diameter(scale);
     unsafe {
         let region = if let Some((x0, y0, x1, y1)) = rects.first() {
@@ -194,6 +233,31 @@ mod tests {
         assert_eq!(rects[0], (0, 0, 245, 131));
         assert_eq!(rects[1], (121, 52, 245, 170));
         assert_eq!(rects[1].2, 245);
+    }
+
+    #[test]
+    fn transition_covers_both_slide_directions() {
+        // During a hover change the region is built from the resting shape
+        // with the full slide range (12 + 2 overshoot) up and down and the
+        // 6 px hover grow to the left added to every row.
+        let rest = region_rects(&[181.0, 60.0], layout(), 1.0, None);
+        let transition = transition_rects(&[181.0, 60.0], layout(), 1.0);
+        assert_eq!(transition.len(), rest.len());
+        for (rest, transition) in rest.iter().zip(transition.iter()) {
+            assert_eq!(transition.0, rest.0 - 6);
+            assert_eq!(transition.1, rest.1 - 14);
+            assert_eq!(transition.2, rest.2);
+            assert_eq!(transition.3, rest.3 + 14);
+        }
+        // A row still 14 px above or below its resting place keeps its glow
+        // halo inside the transition boxes (the boxes are the rest boxes
+        // expanded by exactly that slide plus the hover grow).
+        for (rest, transition) in rest.iter().zip(transition.iter()) {
+            assert!(transition.0 <= rest.0 - 6);
+            assert!(transition.1 <= rest.1 - 14);
+            assert!(transition.2 >= rest.2);
+            assert!(transition.3 >= rest.3 + 14);
+        }
     }
 
     #[test]

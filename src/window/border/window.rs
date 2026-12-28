@@ -1,10 +1,12 @@
 //! The border window itself: a layered, click-through popup that never takes
 //! focus and never appears in the taskbar.
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, OffsetRgn, RGN_AND, RGN_DIFF,
-    SetWindowRgn, ValidateRect,
+    RGN_ERROR, SetWindowRgn, ValidateRect,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -26,7 +28,13 @@ pub fn register_class() -> Result<()> {
             ..Default::default()
         };
         if RegisterClassW(&class) == 0 {
-            return Err(Error::from_thread());
+            // Window classes are process-global and are never unregistered
+            // here: when the border thread exits (idle, or after an early
+            // failure) and a later attach restarts it, the class already
+            // exists. That is success, not an error.
+            if GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+                return Err(Error::from_thread());
+            }
         }
     }
     Ok(())
@@ -65,7 +73,8 @@ pub fn show(window: HWND) {
 /// The region has to match the painted shape exactly: any wider leaves unpainted
 /// pixels that show the render target's black, any narrower cuts the ring's
 /// antialiased outer edge. `band` and the ring size are in full-ring coordinates;
-/// the region is translated to the band's own window coordinates.
+/// the region is translated to the band's own window coordinates. `radius` is
+/// the effective (already clamped) corner radius the ring is drawn with.
 pub fn apply_band_region(
     window: HWND,
     band: super::BandRect,
@@ -73,9 +82,9 @@ pub fn apply_band_region(
     ring_height: i32,
     hole_inset: i32,
     radius: i32,
-) {
+) -> Result<()> {
     if ring_width <= 0 || ring_height <= 0 || band.width <= 0 || band.height <= 0 {
-        return;
+        return Ok(());
     }
     unsafe {
         // One pixel of slack outside the ring keeps its antialiased edge.
@@ -88,6 +97,9 @@ pub fn apply_band_region(
             outer_radius * 2,
             outer_radius * 2,
         );
+        if outer.is_invalid() {
+            return Err(Error::from_thread());
+        }
         let hole_radius = (radius - hole_inset).max(0) * 2;
         let inner = CreateRoundRectRgn(
             hole_inset,
@@ -97,24 +109,59 @@ pub fn apply_band_region(
             hole_radius,
             hole_radius,
         );
+        if inner.is_invalid() {
+            let error = Error::from_thread();
+            let _ = DeleteObject(outer.into());
+            return Err(error);
+        }
         let ring = CreateRectRgn(0, 0, 1, 1);
-        let _ = CombineRgn(Some(ring), Some(outer), Some(inner), RGN_DIFF);
-
+        if ring.is_invalid() {
+            let error = Error::from_thread();
+            let _ = DeleteObject(outer.into());
+            let _ = DeleteObject(inner.into());
+            return Err(error);
+        }
+        if CombineRgn(Some(ring), Some(outer), Some(inner), RGN_DIFF) == RGN_ERROR {
+            let error = Error::from_thread();
+            let _ = DeleteObject(outer.into());
+            let _ = DeleteObject(inner.into());
+            let _ = DeleteObject(ring.into());
+            return Err(error);
+        }
         let clip = CreateRectRgn(
             band.x,
             band.y,
             band.x + band.width + 1,
             band.y + band.height + 1,
         );
-        let _ = CombineRgn(Some(ring), Some(ring), Some(clip), RGN_AND);
+        if clip.is_invalid() {
+            let error = Error::from_thread();
+            let _ = DeleteObject(outer.into());
+            let _ = DeleteObject(inner.into());
+            let _ = DeleteObject(ring.into());
+            return Err(error);
+        }
+        if CombineRgn(Some(ring), Some(ring), Some(clip), RGN_AND) == RGN_ERROR {
+            let error = Error::from_thread();
+            let _ = DeleteObject(outer.into());
+            let _ = DeleteObject(inner.into());
+            let _ = DeleteObject(clip.into());
+            let _ = DeleteObject(ring.into());
+            return Err(error);
+        }
         let _ = OffsetRgn(ring, -band.x, -band.y);
-
         let _ = DeleteObject(outer.into());
         let _ = DeleteObject(inner.into());
         let _ = DeleteObject(clip.into());
-        // The system takes ownership of the region once it is set.
-        let _ = SetWindowRgn(window, Some(ring), true);
+        // The system takes ownership of the region once it is set; if it
+        // refuses the region, it is still ours to delete.
+        if SetWindowRgn(window, Some(ring), true) == 0 {
+            let error = Error::from_thread();
+            let _ = DeleteObject(ring.into());
+            return Err(error);
+        }
     }
+    Ok(())
 }
 unsafe extern "system" fn window_proc(
     window: HWND,

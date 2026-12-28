@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::ID2D1Factory;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DestroyWindow, DispatchMessageW, EVENT_OBJECT_LOCATIONCHANGE, GetSystemMetrics,
@@ -164,18 +164,24 @@ pub fn detach(target: HWND) {
 
 /// Marks the border thread as stopped when it returns (early initialisation
 /// failure or a panic), so the next `attach` can start a new one.
-struct BorderThreadExit;
+struct BorderThreadExit {
+    /// Cleared on a clean idle exit, where the state has already been set to
+    /// `Stopped` and a concurrent `attach` may have started the next thread.
+    active: bool,
+}
 
 impl Drop for BorderThreadExit {
     fn drop(&mut self) {
-        if let Ok(mut state) = BORDER_THREAD.lock() {
+        if self.active
+            && let Ok(mut state) = BORDER_THREAD.lock()
+        {
             *state = BorderThreadState::Stopped;
         }
     }
 }
 
 fn border_thread() {
-    let _exit = BorderThreadExit;
+    let mut exit_guard = BorderThreadExit { active: true };
     if let Err(error) = window::register_class() {
         log::warn!("border window class registration failed: {error}");
         return;
@@ -246,7 +252,11 @@ fn border_thread() {
         let tick = Duration::from_millis(border_settings.frame_ms.clamp(8, 200) as u64);
         let now = Instant::now();
         if now >= next_tick {
-            next_tick = now + tick;
+            // Advance from the scheduled time, not from `now`: the work below
+            // takes time, and adding a full tick afterwards made the real
+            // period tick + work (33 ms became ~35 ms). Clamp only when the
+            // work overran a whole period.
+            next_tick += tick;
 
             let targets = TRACKED_WINDOWS
                 .lock()
@@ -308,7 +318,45 @@ fn border_thread() {
             }
         }
 
-        wait_for_messages(tick);
+        let after = Instant::now();
+        if after >= next_tick {
+            next_tick = after + tick;
+        }
+
+        // Nothing pinned any more: release the thread, the D2D factory and the
+        // position hook instead of polling for ever. The final check is made
+        // while holding the lifecycle lock, so a concurrent `attach` either
+        // appears in TRACKED_WINDOWS (and the thread keeps running) or sees
+        // `Stopped` afterwards and starts a fresh thread.
+        if borders.is_empty() {
+            let exit = if let Ok(mut state) = BORDER_THREAD.lock() {
+                if *state == BorderThreadState::Running
+                    && TRACKED_WINDOWS
+                        .lock()
+                        .map(|targets| targets.is_empty())
+                        .unwrap_or(false)
+                {
+                    *state = BorderThreadState::Stopped;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if exit {
+                if !hook.0.is_null() {
+                    unsafe {
+                        let _ = UnhookWinEvent(hook);
+                    }
+                }
+                exit_guard.active = false;
+                log::debug!("border thread idle; exiting");
+                return;
+            }
+        }
+
+        wait_for_messages(next_tick.saturating_duration_since(Instant::now()));
     }
 }
 
@@ -346,6 +394,11 @@ struct Band {
     renderer: render::Renderer,
     rect: BandRect,
     visible: bool,
+    /// Whether a drawing failure of this band was already logged, so a
+    /// persistent failure is reported once instead of every tick. One flag per
+    /// band: one band failing must not silence another band's first failure or
+    /// its recovery message.
+    failure_logged: bool,
 }
 
 struct Border {
@@ -355,9 +408,6 @@ struct Border {
     origin: (i32, i32),
     /// Present while the target is visible; the shape the bands redraw.
     ring: Option<render::RingShape>,
-    /// Whether a drawing failure was already logged, so a persistent failure
-    /// is reported once instead of every tick.
-    failure_logged: bool,
 }
 
 impl Border {
@@ -383,6 +433,7 @@ impl Border {
                     height: 0,
                 },
                 visible: false,
+                failure_logged: false,
             });
         }
         if bands.len() < 4 {
@@ -410,7 +461,6 @@ impl Border {
             bands,
             origin: (0, 0),
             ring: None,
-            failure_logged: false,
         })
     }
 
@@ -425,10 +475,15 @@ impl Border {
         // The ring's cross-section is exactly its visible thickness: the inner
         // edge sits on the target's visible frame, nothing reaches inside.
         let hole_inset = geometry.thickness;
+        // The corner radius the ring is actually drawn with: a corner radius
+        // larger than half the height is clamped. The band layout and the
+        // per-band region have to use the same clamped value, or a very small
+        // target ends up with bands and a region of different shapes.
+        let radius = geometry.radius.min(geometry.height / 2).max(0);
         self.ring = Some(render::RingShape {
             width: geometry.width as f32,
             height: geometry.height as f32,
-            radius: geometry.radius as f32,
+            radius: radius as f32,
             hole_inset: hole_inset as f32,
         });
         self.origin = (geometry.left, geometry.top);
@@ -436,7 +491,7 @@ impl Border {
             geometry.width,
             geometry.height,
             hole_inset,
-            geometry.radius.max(hole_inset) + 1,
+            radius.max(hole_inset) + 1,
             geometry.margin,
         );
 
@@ -457,14 +512,16 @@ impl Border {
                 );
             }
             if changed {
-                window::apply_band_region(
+                if let Err(error) = window::apply_band_region(
                     band.window,
                     rect,
                     geometry.width,
                     geometry.height,
                     hole_inset,
-                    geometry.radius,
-                );
+                    radius,
+                ) {
+                    log::warn!("border band region failed: {error}");
+                }
                 band.renderer.resize(rect.width as u32, rect.height as u32);
                 resized = true;
             }
@@ -489,7 +546,6 @@ impl Border {
             return;
         };
         let origin = self.origin;
-        let mut failure_logged = self.failure_logged;
         for band in &mut self.bands {
             let width = band.rect.width.max(1) as u32;
             let height = band.rect.height.max(1) as u32;
@@ -501,9 +557,9 @@ impl Border {
             // a bitmap that is not there.
             if band.renderer.size() != (width, height) {
                 if let Err(error) = band.renderer.recreate(width, height) {
-                    if !failure_logged {
+                    if !band.failure_logged {
                         log::warn!("border render target rebuild failed: {error}");
-                        failure_logged = true;
+                        band.failure_logged = true;
                     }
                     continue;
                 }
@@ -537,9 +593,9 @@ impl Border {
 
             match result {
                 Ok(()) => {
-                    if failure_logged {
+                    if band.failure_logged {
                         log::info!("border drawing recovered");
-                        failure_logged = false;
+                        band.failure_logged = false;
                     }
                     if !band.visible {
                         window::show(band.window);
@@ -547,14 +603,13 @@ impl Border {
                     }
                 }
                 Err(error) => {
-                    if !failure_logged {
+                    if !band.failure_logged {
                         log::warn!("border draw failed: {error}");
-                        failure_logged = true;
+                        band.failure_logged = true;
                     }
                 }
             }
         }
-        self.failure_logged = failure_logged;
     }
 
     fn destroy(&self) {

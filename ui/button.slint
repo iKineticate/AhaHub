@@ -150,8 +150,10 @@ export component HoverButton inherits Rectangle {
         clip: true;
         border-radius: 6px;
 
-        Ripples {
-            visible: root.ripple-enabled;
+        // `visible: false` would still evaluate every ring's bindings each
+        // frame; a conditional instantiation removes the whole subtree while
+        // the water ripples are switched off (the default).
+        if root.ripple-enabled : Ripples {
             x: -root.x;
             y: -root.y;
             flow-time: root.flow-time;
@@ -173,8 +175,10 @@ export component HoverButton inherits Rectangle {
     property <float> ripple-age: flow-time >= ripple-start ? flow-time - ripple-start : flow-time + root.flow-wrap - ripple-start;
     property <float> ripple-t: Math.min(1.0, Math.max(0.0, root.ripple-age / 0.55));
 
-    ripple := Rectangle {
-        visible: ripple-t < 1.0;
+    // Only exists during the 0.55 s after a click: a hidden Rectangle would
+    // still keep its gradient-colour binding alive and re-evaluate it with
+    // every flow-time tick.
+    if root.ripple-t < 1.0 : Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: parent.width + 26px * ripple-t;
