@@ -69,7 +69,6 @@ settings:
     flow-fps: "流动帧率"
     flow-speed: "流动速度（百分比）"
   hud:
-    ripple: "水波涟漪动画"
     noise_style: "噪音风格"
     margin: "距右边缘距离（逻辑像素）"
   remote:

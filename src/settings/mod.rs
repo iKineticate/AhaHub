@@ -214,7 +214,6 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
         tr("settings.theme.flow-speed"),
     ]));
     window.set_hud_labels(strings(vec![tr("settings.hud.margin")]));
-    window.set_ripple_label(tr("settings.hud.ripple"));
     window.set_noise_label(tr("settings.hud.noise_style"));
     window.set_noise_style_names(strings(
         crate::theme::noise_style_names()
@@ -281,7 +280,6 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window.set_theme_flow_fps(config.hud.flow_fps);
     window.set_theme_flow_speed((config.hud.flow_speed * 100.0).round() as i32);
     window.set_hud_screen_margin(config.hud.screen_margin);
-    window.set_hud_ripple(i32::from(config.hud.ripple));
     window.set_hud_remote_auto_connect(i32::from(config.hud.remote_auto_connect));
     window.set_language(i18n::language_index(&config.language));
 }

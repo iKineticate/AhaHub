@@ -69,7 +69,6 @@ settings:
     flow-fps: "Flow frames per second"
     flow-speed: "Flow speed (percent)"
   hud:
-    ripple: "Water ripple animation"
     noise_style: "Noise style"
     margin: "Distance from right edge (logical px)"
   remote:

@@ -44,7 +44,6 @@ fn main() -> Result<()> {
             &settings::config::get().hud.noise_style,
         ));
     ui.set_grain_image(grain::make_image());
-    ui.set_ripple_enabled(settings::config::get().hud.ripple);
 
     // Build the button model. The initial order is a rough guess; the real
     // order is computed from measured pixel widths further down.
@@ -255,7 +254,6 @@ fn main() -> Result<()> {
                             .set_scheme(theme::resolve(&config.hud.scheme));
                         ui.global::<Theme>()
                             .set_noise_style(theme::noise_style_index(&config.hud.noise_style));
-                        ui.set_ripple_enabled(config.hud.ripple);
                         if let Ok(hud_window) = slint_window::to_hwnd(&ui) {
                             if let Err(e) = hud::ensure_docked(hud_window, config.hud.screen_margin)
                             {
@@ -560,9 +558,8 @@ fn measured_row_widths(defs: &[hud::ButtonDef], widths: &HashMap<String, f32>) -
 /// The clock wraps at `FLOW_WRAP` so the value handed to Slint (an `f32`)
 /// stays small and precise no matter how long the HUD runs. 2340 s is a common
 /// multiple of every flow-time period: the gradient (18 s), the board pulse
-/// (6.5 s), the glow breathing (360 / 38 s), the ripple source (9 s) and a
-/// ripple ring's life (4.5 s). The click ripple measures its age across the
-/// wrap (`flow-wrap` in `ui/button.slint`).
+/// (6.5 s) and the glow breathing (360 / 38 s). The click ripple measures its
+/// age across the wrap (`flow-wrap` in `ui/button.slint`).
 const FLOW_WRAP: f64 = 2340.0;
 
 struct FlowClock {
