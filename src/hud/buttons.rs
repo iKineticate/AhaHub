@@ -20,14 +20,14 @@ use strum::{EnumIter, EnumProperty, EnumString, IntoEnumIterator, IntoStaticStr}
 /// Stable id for every button; its variant name is the string the UI sends back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, EnumString, IntoStaticStr, EnumProperty)]
 pub enum ButtonId {
-    #[strum(props(BadgeColor = "Pink"))]
-    WindowsTransparent,
     #[strum(props(BadgeColor = "Red"))]
     WindowMaximize,
     #[strum(props(BadgeColor = "Red"))]
     WindowsOverlay,
     #[strum(props(BadgeColor = "Orange"))]
     WindowFocus,
+    #[strum(props(BadgeColor = "Orange"))]
+    WindowsTransparent,
     #[strum(props(BadgeColor = "Orange"))]
     WindowsTop,
     Terminal,

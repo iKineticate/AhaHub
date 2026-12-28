@@ -5,7 +5,7 @@ button:
   window:
     label: "Window"
   transparent:
-    badge: "Transparent"
+    badge: "TRN"
   maximize:
     badge: "Maximize"
   overlay:
@@ -21,7 +21,7 @@ button:
   taskmanager:
     label: "TaskMgr"
   remote:
-    label: "Remote Desktop"
+    label: "Remote Desktop Client"
   settings:
     label: "Settings"
   keycast:
@@ -43,7 +43,7 @@ settings:
     overlay: "Window · Overlay"
     terminal: "Terminal"
     hub: "Hub"
-    remote: "Remote Desktop"
+    remote: "Remote Desktop Client"
     language: "Language"
     about: "About"
   top:

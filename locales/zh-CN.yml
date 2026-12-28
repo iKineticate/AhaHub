@@ -21,7 +21,7 @@ button:
   taskmanager:
     label: "任务管理器"
   remote:
-    label: "远程桌面"
+    label: "远程桌面客户端"
   settings:
     label: "设置"
   keycast:
@@ -43,7 +43,7 @@ settings:
     overlay: "窗口 · 悬浮"
     terminal: "终端"
     hub: "Hub"
-    remote: "远程桌面"
+    remote: "远程桌面客户端"
     language: "语言"
     about: "关于"
   top:

@@ -39,7 +39,7 @@ The on-screen order is by measured width, so this list is not the visual order.
 | Terminal | — | Opens the terminal chosen in Settings → Terminal: Automatic prefers Windows Terminal, then an installed third-party terminal (Alacritty, Rio, Warp, Hyper, WezTerm, Tabby, Terminus, ConEmu, Cmder, MobaXterm, Git Bash), then the classic Windows console with PowerShell (or `cmd.exe`) |
 | Explorer | — | Opens File Explorer |
 | TaskMgr | — | Opens Task Manager |
-| Remote Desktop | — | Opens Remote Desktop Connection; by default it connects straight to the most recently saved computer (`mstsc /v:<host>`); the auto-connect can be turned off in the settings. Clicking again while that window is open brings it to the front instead of opening another connection |
+| Remote Desktop Client | — | Opens Remote Desktop Connection; by default it connects straight to the most recently saved computer (`mstsc /v:<host>`); the auto-connect can be turned off in the settings. Clicking again while that window is open brings it to the front instead of opening another connection |
 | Keycast | — | *placeholder — on-screen key display* |
 | Hide | — | *placeholder* |
 | Settings | — | Opens the settings window for the border, window-action and HUD settings; its About section shows the name, version and license |

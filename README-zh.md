@@ -35,7 +35,7 @@ cargo build --release  # 优化版
 | Terminal | — | 打开设置里选择的默认终端：自动模式优先 Windows Terminal，其次已安装的第三方终端（Alacritty、Rio、Warp、Hyper、WezTerm、Tabby、Terminus、ConEmu、Cmder、MobaXterm、Git Bash），最后经典系统控制台跑 PowerShell（再退回 `cmd.exe`）；可在 设置 → 终端 里更改 |
 | Explorer | — | 打开文件资源管理器 |
 | TaskMgr | — | 打开任务管理器 |
-| Remote Desktop | — | 打开远程桌面连接；默认直接连到上次保存的计算机（`mstsc /v:<主机>`），自动连接可在设置里关闭。窗口已打开时再点一次会把该窗口提到前台，不会重复开连接 |
+| Remote Desktop Client | — | 打开远程桌面连接；默认直接连到上次保存的计算机（`mstsc /v:<主机>`），自动连接可在设置里关闭。窗口已打开时再点一次会把该窗口提到前台，不会重复开连接 |
 | Keycast | — | *占位 —— 屏幕按键显示* |
 | Hide | — | *占位* |
 | Settings | — | 打开设置窗口，实时修改边框、窗口动作与 HUD 的参数；窗口底部有“关于”（名称、版本、协议） |

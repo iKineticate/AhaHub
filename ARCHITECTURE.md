@@ -255,7 +255,7 @@ flowchart TD
 | Terminal | 打开设置里选择的默认终端；自动模式优先 Windows Terminal，其次本机已安装的第三方终端，最后经典系统控制台 | `launcher/terminal.rs`、`settings/config.rs`、`ui/settings.slint` | 配置键 `hud.terminal`（`auto` / `wt` / `alacritty` / `rio` / `warp` / `hyper` / `wezterm` / `tabby` / `terminus` / `conemu` / `cmder` / `mobaxterm` / `gitbash` / `system`）；设置窗口 Terminal 页列出“自动 + 本机已安装终端 + 系统控制台”；`auto` 或所选终端未安装时按 `wt.exe` → `THIRD_PARTY_TERMINALS`（先查 PATH 再查常见安装路径）→ `pwsh.exe` / `powershell.exe` / `cmd.exe`（新控制台窗口）回退 |
 | Explorer | 打开资源管理器 | `launcher/mod.rs` | `explorer.exe` |
 | TaskMgr | 打开任务管理器 | `launcher/mod.rs` | `taskmgr.exe` |
-| Remote Desktop | 打开远程桌面连接；默认自动连接上次保存的计算机 | `launcher/remote_desktop.rs` | 读取 `HKCU\Software\Microsoft\Terminal Server Client\Default` 的 `MRU0`（缺省回退 `Documents\Default.rdp` 的 `full address`），自动连接时 `mstsc.exe /v:<host>`；`hud.remote_auto_connect = false` 时只启动 `mstsc.exe`。同一目标的 mstsc 窗口仍开着时再点击只把该窗口提到前台：`LAST_RDP_LAUNCH` 保存子进程句柄与目标，`try_wait` 判活、按 pid 找可见顶层窗口；不会重复发起连接 |
+| Remote Desktop Client | 打开远程桌面连接；默认自动连接上次保存的计算机 | `launcher/remote_desktop.rs` | 读取 `HKCU\Software\Microsoft\Terminal Server Client\Default` 的 `MRU0`（缺省回退 `Documents\Default.rdp` 的 `full address`），自动连接时 `mstsc.exe /v:<host>`；`hud.remote_auto_connect = false` 时只启动 `mstsc.exe`。同一目标的 mstsc 窗口仍开着时再点击只把该窗口提到前台：`LAST_RDP_LAUNCH` 保存子进程句柄与目标，`try_wait` 判活、按 pid 找可见顶层窗口；不会重复发起连接 |
 | Settings | 打开设置窗口 | `settings/mod.rs`、`settings/config.rs` | 见"设置窗口生命周期" |
 | Keycast | 占位 | `hud/buttons.rs` | `keycast/` 目前只有设计说明 |
 | Hide | 占位 | `hud/buttons.rs` | 只打日志 |
