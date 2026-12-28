@@ -183,8 +183,10 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
         tr("settings.section.maximize"),
         tr("settings.section.transparent"),
         tr("settings.section.overlay"),
-        tr("settings.section.hub"),
+        tr("settings.section.remote"),
+        tr("settings.section.terminal"),
         tr("settings.section.language"),
+        tr("settings.section.hub"),
         tr("settings.section.about"),
     ]));
     window.set_top_labels(strings(vec![
@@ -213,6 +215,8 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     ]));
     window.set_hud_labels(strings(vec![tr("settings.hud.margin")]));
     window.set_ripple_label(tr("settings.hud.ripple"));
+    window.set_remote_auto_label(tr("settings.remote.auto"));
+    window.set_remote_hint(tr("settings.remote.hint"));
     window.set_language_hint(tr("settings.language.hint"));
 
     window.set_app_name("AhaHub".into());
@@ -248,6 +252,20 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window.set_scheme_index(crate::theme::index(crate::theme::resolve(
         &config.hud.scheme,
     )));
+    let terminal_choices = crate::launcher::terminal_choices();
+    window.set_terminal_names(strings(
+        terminal_choices
+            .iter()
+            .map(|(_, name)| SharedString::from(name.as_str()))
+            .collect(),
+    ));
+    window.set_terminal_index(
+        terminal_choices
+            .iter()
+            .position(|(id, _)| *id == config.hud.terminal)
+            .map_or(0, |index| index as i32),
+    );
+    window.set_terminal_hint(tr("settings.terminal.hint"));
     // Slint globals are per window, so the settings window has its own
     // `Theme`; point it at the same scheme as the HUD so its accents follow it.
     window
@@ -257,5 +275,6 @@ fn fill(window: &SettingsWindow, config: &config::Config) {
     window.set_theme_flow_speed((config.hud.flow_speed * 100.0).round() as i32);
     window.set_hud_screen_margin(config.hud.screen_margin);
     window.set_hud_ripple(i32::from(config.hud.ripple));
+    window.set_hud_remote_auto_connect(i32::from(config.hud.remote_auto_connect));
     window.set_language(i18n::language_index(&config.language));
 }

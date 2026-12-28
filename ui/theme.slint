@@ -12,9 +12,9 @@
 // whereas staying on the hue circle at high chroma keeps every stop vivid and
 // avoids banding.
 
-// Named gradient colour schemes. The declaration order is the cycling order of
-// the Hub Theme button; the scheme's *name* (not its position) is what the
-// config stores, so variants can be reordered or extended later.
+// Named gradient colour schemes. The declaration order is the order the
+// Settings window lists them in; the scheme's *name* (not its position) is
+// what the config stores, so variants can be reordered or extended later.
 export enum ThemeScheme {
     Aurora,
     Candy,
@@ -24,7 +24,7 @@ export enum ThemeScheme {
 }
 
 export global Theme {
-    // Active gradient scheme. Cycled by the Hub Theme button.
+    // Active gradient scheme (chosen in the Settings window).
     in-out property <ThemeScheme> scheme: ThemeScheme.Aurora;
 
     // ---- sRGB <-> linear light ----
@@ -198,4 +198,3 @@ export global Theme {
         return Colors.rgba(c.red, c.green, c.blue, a);
     }
 }
-

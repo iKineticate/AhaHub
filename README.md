@@ -36,10 +36,10 @@ The on-screen order is by measured width, so this list is not the visual order.
 | Window | Maximize | Maximises the focused window; a maximised window shrinks to 80% of its size (configurable), centred, and a window that fills the screen is left alone |
 | Window | Transparent | Cycles the window's opacity: 100% → 80% → 50% → 100% (both steps are configurable) |
 | Window | Overlay | Puts the focused window into overlay mode: click-through, 80% opacity (configurable), always-on-top without a border. At most one window at a time; clicking the row again restores the overlay window whatever has the focus |
-| Terminal | — | Opens Windows Terminal running PowerShell (falls back to `powershell.exe`) |
-| Alacritty | — | Opens Alacritty with its default configuration |
+| Terminal | — | Opens the terminal chosen in Settings → Terminal: Automatic prefers Windows Terminal, then an installed third-party terminal (Alacritty, Rio, Warp, Hyper, WezTerm, Tabby, Terminus, ConEmu, Cmder, MobaXterm, Git Bash), then the classic Windows console with PowerShell (or `cmd.exe`) |
 | Explorer | — | Opens File Explorer |
-| Hub Theme | — | Cycles the gradient scheme (named schemes; see the settings) |
+| TaskMgr | — | Opens Task Manager |
+| Remote Desktop | — | Opens Remote Desktop Connection; by default it connects straight to the most recently saved computer (`mstsc /v:<host>`); the auto-connect can be turned off in the settings. Clicking again while that window is open brings it to the front instead of opening another connection |
 | Keycast | — | *placeholder — on-screen key display* |
 | Hide | — | *placeholder* |
 | Settings | — | Opens the settings window for the border, window-action and HUD settings; its About section shows the name, version and license |
@@ -57,7 +57,7 @@ to whatever is underneath, so only the buttons and their halo take clicks.
 src/
 ├─ main.rs              app wiring: UI setup, timers, click dispatch
 ├─ slint_window.rs      Slint window → HWND
-├─ launcher.rs          opening external programs (Alacritty / terminal / Explorer)
+├─ launcher/            opening external programs (terminal / Explorer / Task Manager / Remote Desktop)
 ├─ i18n.rs              language list and the rust-i18n glue (English by default)
 ├─ app/                 process startup
 │  ├─ mod.rs            single instance + UIAccess, in the right order
@@ -119,8 +119,10 @@ The **Settings** row opens a settings window. Its left side is a navigation colu
 | Window · Maximize | Percentage a maximised window shrinks to on the next Maximize press |
 | Window · Transparent | The two opacity steps of the Transparent row |
 | Window · Overlay | Opacity of the overlay window |
-| Hub | Three sub-sections: Theme (gradient scheme), Flow (frame rate/speed), Layout (HUD distance from the right edge) |
+| Remote Desktop | Whether the Remote Desktop row connects to the last saved computer automatically (off: only open the connection window) |
+| Terminal | Which terminal the Terminal row opens: Automatic (Windows Terminal first), the terminals installed on this computer, or the system console |
 | Language | Interface language (English / 简体中文), applies immediately |
+| Hub | Three sub-sections: Theme (gradient scheme), Flow (frame rate/speed), Layout (HUD distance from the right edge) |
 | About | Application name, description, version, MIT license, author, plus links to the repository (AhaHub) and Slint |
 
 Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml`; missing keys fall back to the defaults, so the file can also be edited by hand (out-of-range values are clamped).
@@ -141,7 +143,9 @@ Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml
 | hud | `flow_fps` | 30 | frames per second of the flowing gradient (1–120) |
 | hud | `flow_speed` | 1.0 | flow speed multiplier (0.1–5.0) |
 | hud | `screen_margin` | 16 | distance from the right screen edge (logical px, scaled by the HUD window's DPI) |
-| hud | `scheme` | `aurora` | gradient scheme id: `aurora`, `candy`, `rosy-celestial`, `prism`, `pulse` (the Hub Theme row cycles it too; old numeric values are migrated on load) |
+| hud | `scheme` | `aurora` | gradient scheme id: `aurora`, `candy`, `rosy-celestial`, `prism`, `pulse` (chosen on the Hub page of the settings; old numeric values are migrated on load) |
+| hud | `remote_auto_connect` | `true` | Remote Desktop row connects to the most recently saved computer (the last `mstsc` entry); `false` only opens the connection window |
+| hud | `terminal` | `auto` | Terminal row: `auto`, `wt`, `alacritty`, `rio`, `warp`, `hyper`, `wezterm`, `tabby`, `terminus`, `conemu`, `cmder`, `mobaxterm`, `gitbash`, `system`; `auto` and an uninstalled choice fall back to Windows Terminal → installed third-party terminal → system console |
 
 There is one live copy per process — a global `LazyLock<RwLock<Config>>` in `config.rs`: readers take a snapshot (the border thread once per tick), and the settings window writes through one `update()` that clamps, saves and hands back the snapshot. That avoids threading a handle through the border thread, the window actions and every Slint callback, and changes need no restart.
 

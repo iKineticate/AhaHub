@@ -32,10 +32,10 @@ cargo build --release  # 优化版
 | Window | Maximize | 最大化焦点窗口；已最大化时缩到原尺寸的 80%（可在设置里改）并居中；铺满全屏的窗口不做处理 |
 | Window | Transparent | 循环切换窗口不透明度：100% → 80% → 50% → 100%（两档百分比可在设置里改） |
 | Window | Overlay | 把焦点窗口切到 overlay 模式：鼠标穿透、80% 不透明（可调）、置顶且不加边框。同时只能有一个窗口；再点一次该行即恢复 overlay 窗口，焦点在哪个窗口都无所谓 |
-| Terminal | — | 用 Windows Terminal 打开 PowerShell（没有 Windows Terminal 时退回 `powershell.exe`） |
-| Alacritty | — | 用默认配置打开 Alacritty |
+| Terminal | — | 打开设置里选择的默认终端：自动模式优先 Windows Terminal，其次已安装的第三方终端（Alacritty、Rio、Warp、Hyper、WezTerm、Tabby、Terminus、ConEmu、Cmder、MobaXterm、Git Bash），最后经典系统控制台跑 PowerShell（再退回 `cmd.exe`）；可在 设置 → 终端 里更改 |
 | Explorer | — | 打开文件资源管理器 |
-| Hub Theme | — | 切换渐变配色方案（带名字的方案，可在设置里选择） |
+| TaskMgr | — | 打开任务管理器 |
+| Remote Desktop | — | 打开远程桌面连接；默认直接连到上次保存的计算机（`mstsc /v:<主机>`），自动连接可在设置里关闭。窗口已打开时再点一次会把该窗口提到前台，不会重复开连接 |
 | Keycast | — | *占位 —— 屏幕按键显示* |
 | Hide | — | *占位* |
 | Settings | — | 打开设置窗口，实时修改边框、窗口动作与 HUD 的参数；窗口底部有“关于”（名称、版本、协议） |
@@ -52,7 +52,7 @@ HUD 窗口的形状被裁成“按钮行 + 光晕余量”：窗口里的空白�
 src/
 ├─ main.rs              组装：建 UI、起定时器、分发点击
 ├─ slint_window.rs      Slint 窗口 → HWND
-├─ launcher.rs          打开外部程序（Alacritty / 终端 / 资源管理器）
+├─ launcher/            打开外部程序（终端 / 资源管理器 / 任务管理器 / 远程桌面）
 ├─ i18n.rs              语言列表、rust-i18n 封装（默认英语）
 ├─ app/                 进程启动
 │  ├─ mod.rs            单实例 + UIAccess 的启动顺序
@@ -114,8 +114,10 @@ assets/                 打包资源
 | Window · Maximize | 已最大化窗口再按 Maximize 时缩到的百分比 |
 | Window · Transparent | Transparent 的两档不透明度 |
 | Window · Overlay | overlay 窗口的不透明度 |
-| Hub | 分三个子分区：主题（渐变方案）、流动（帧率/速度）、布局（HUD 距右边缘距离） |
+| 远程桌面 | 是否自动连接上次保存的计算机（关闭后只打开连接窗口） |
+| 终端 | Terminal 按钮默认启动哪个终端：自动（优先 Windows Terminal）、本机已安装的终端、或系统控制台 |
 | Language | 界面语言（English / 简体中文），立即生效 |
+| Hub | 分三个子分区：主题（渐变方案）、流动（帧率/速度）、布局（HUD 距右边缘距离） |
 | About | 软件名、描述、版本、MIT 协议、作者，以及仓库（AhaHub）和 Slint 的链接 |
 
 所有改动立即生效并写入 `%APPDATA%\ahahub\config.toml`；文件里的缺省键会回落到默认值，手改后重启也能生效（越界值会被夹回允许范围）。
@@ -136,7 +138,9 @@ assets/                 打包资源
 | hud | `flow_fps` | 30 | 渐变流动的帧率（1–120） |
 | hud | `flow_speed` | 1.0 | 渐变流动速度倍率（0.1–5.0） |
 | hud | `screen_margin` | 16 | HUD 距屏幕右边缘的距离（逻辑像素，按 HUD 窗口 DPI 缩放） |
-| hud | `scheme` | `aurora` | 渐变配色方案 id：`aurora`、`candy`、`rosy-celestial`、`prism`、`pulse`（Hub Theme 行切换时也会写回；旧的数字值在读取时会自动迁移） |
+| hud | `scheme` | `aurora` | 渐变配色方案 id：`aurora`、`candy`、`rosy-celestial`、`prism`、`pulse`（在设置的 Hub 页选择；旧的数字值在读取时会自动迁移） |
+| hud | `remote_auto_connect` | `true` | 远程桌面按钮自动连接上次保存的计算机（即 `mstsc` 最近一条记录）；`false` 时只打开连接窗口 |
+| hud | `terminal` | `auto` | Terminal 按钮默认终端：`auto`、`wt`、`alacritty`、`rio`、`warp`、`hyper`、`wezterm`、`tabby`、`terminus`、`conemu`、`cmder`、`mobaxterm`、`gitbash`、`system`；`auto` 或所选终端未安装时按 Windows Terminal → 已安装第三方终端 → 系统控制台回退 |
 
 配置只在进程里存一份（`config.rs` 里的全局 `LazyLock<RwLock<Config>>`）：读路径拿快照（边框线程每拍一次），设置窗口通过一个 `update()` 写入、校验并落盘。这样不用把配置句柄穿进边框线程、窗口动作和每个 Slint 回调，改参数也无需重启。
 

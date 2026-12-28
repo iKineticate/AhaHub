@@ -45,7 +45,7 @@ component SettingRow {
     min-height: 34px;
 }
 
-// One "label + switch" row (used for the ripple animation toggle).
+// One "label + switch" row (used for the HUD toggles).
 component ToggleRow {
     in property <string> label;
     in property <bool> checked;
@@ -270,8 +270,10 @@ export component SettingsWindow inherits Window {
         "Window · Maximize",
         "Window · Transparent",
         "Window · Overlay",
-        "Hub",
+        "Remote Desktop",
+        "Terminal",
         "Language",
+        "Hub",
         "About"
     ];
     in property <[string]> top-labels: [
@@ -299,7 +301,14 @@ export component SettingsWindow inherits Window {
     // one is `scheme-index`.
     in property <[string]> scheme-names: [];
     in property <int> scheme-index: 0;
+    // Names of the terminals available on this machine; the selected one is
+    // `terminal-index` (written as hud.terminal).
+    in property <[string]> terminal-names: [];
+    in property <int> terminal-index: 0;
+    in property <string> terminal-hint: "Choose which terminal the Terminal row opens.";
     in property <string> ripple-label: "Water ripple animation";
+    in property <string> remote-auto-label: "Connect to the last saved computer automatically";
+    in property <string> remote-hint: "When off, the Remote Desktop row only opens the connection window, without connecting.";
     in property <[string]> hud-labels: ["Distance from right edge (logical px)"];
     in property <string> language-hint: "Applies immediately: the HUD button labels and this window switch to the selected language.";
     in property <string> app-name: "AhaHub";
@@ -315,8 +324,8 @@ export component SettingsWindow inherits Window {
     in property <[string]> about-values: ["", "", "", "AhaHub", "Slint"];
 
     // ---- navigation ----
-    // 0 Top · 1 Maximize · 2 Transparent · 3 Overlay · 4 Hub · 5 Language ·
-    // 6 About.
+    // 0 Top · 1 Maximize · 2 Transparent · 3 Overlay · 4 Remote Desktop ·
+    // 5 Terminal · 6 Language · 7 Hub · 8 About.
     in-out property <int> active-section: 0;
     // Index into the language list (0 = English).
     in-out property <int> language: 0;
@@ -337,6 +346,8 @@ export component SettingsWindow inherits Window {
     in-out property <int> hud-screen-margin;
     // 0 = off, 1 = on; written as hud.ripple.
     in-out property <int> hud-ripple: 0;
+    // 0 = off, 1 = on; written as hud.remote_auto_connect.
+    in-out property <int> hud-remote-auto-connect: 1;
 
     // `name` is the dotted config key (e.g. "border.thickness").
     callback setting-changed(name: string, value: int);
@@ -387,7 +398,7 @@ export component SettingsWindow inherits Window {
                 horizontal-stretch: 0;
                 alignment: start;
                 spacing: 4px;
-                for index in [0, 1, 2, 3, 4, 5, 6] : NavItem {
+                for index in [0, 1, 2, 3, 4, 5, 6, 7, 8] : NavItem {
                     label: root.section-titles[index];
                     active: root.active-section == index;
                     accent: root.accent;
@@ -535,9 +546,25 @@ export component SettingsWindow inherits Window {
                             }
                         }
 
+                        // Terminal: which terminal the Terminal row opens.
+                        if root.active-section == 5 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                text: root.terminal-hint;
+                                wrap: word-wrap;
+                            }
+                            for name[i] in root.terminal-names : ChoiceItem {
+                                label: name;
+                                active: root.terminal-index == i;
+                                accent: root.accent;
+                                clicked => { root.setting-changed("hud.terminal", i); }
+                            }
+                        }
+
                         // Hub: the Gradient row's scheme and flow, plus the HUD's
                         // dock distance, in three sub-sections.
-                        if root.active-section == 4 : VerticalLayout {
+                        if root.active-section == 7 : VerticalLayout {
                             spacing: 8px;
                             alignment: start;
 
@@ -621,8 +648,28 @@ export component SettingsWindow inherits Window {
                             }
                         }
 
+                        // Remote Desktop: whether the HUD row connects straight
+                        // to the most recently saved computer.
+                        if root.active-section == 4 : VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            ToggleRow {
+                                label: root.remote-auto-label;
+                                checked: root.hud-remote-auto-connect == 1;
+                                accent: root.accent;
+                                toggled(value) => {
+                                    root.hud-remote-auto-connect = value ? 1 : 0;
+                                    root.setting-changed("hud.remote_auto_connect", value ? 1 : 0);
+                                }
+                            }
+                            Text {
+                                text: root.remote-hint;
+                                wrap: word-wrap;
+                            }
+                        }
+
                         // Language.
-                        if root.active-section == 5 : VerticalLayout {
+                        if root.active-section == 6 : VerticalLayout {
                             spacing: 8px;
                             alignment: start;
                             Text {
@@ -644,7 +691,7 @@ export component SettingsWindow inherits Window {
                         }
 
                         // About.
-                        if root.active-section == 6 : VerticalLayout {
+                        if root.active-section == 8 : VerticalLayout {
                             spacing: 10px;
                             alignment: start;
 

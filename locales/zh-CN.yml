@@ -5,28 +5,23 @@ button:
   window:
     label: "窗口"
   transparent:
-    label: "窗口"
     badge: "透明"
   maximize:
-    label: "窗口"
     badge: "最大化"
   overlay:
-    label: "窗口"
     badge: "悬浮"
   focus:
-    label: "窗口"
     badge: "聚焦"
   top:
-    label: "窗口"
     badge: "置顶"
-  theme:
-    label: "主题"
-  alacritty:
-    label: "Alacritty"
   terminal:
     label: "终端"
   explorer:
     label: "资源管理器"
+  taskmanager:
+    label: "任务管理器"
+  remote:
+    label: "远程桌面"
   settings:
     label: "设置"
   keycast:
@@ -46,7 +41,9 @@ settings:
     maximize: "窗口 · 最大化"
     transparent: "窗口 · 透明"
     overlay: "窗口 · 悬浮"
+    terminal: "终端"
     hub: "Hub"
+    remote: "远程桌面"
     language: "语言"
     about: "关于"
   top:
@@ -74,6 +71,13 @@ settings:
   hud:
     ripple: "水波涟漪动画"
     margin: "距右边缘距离（逻辑像素）"
+  remote:
+    auto: "自动连接上次保存的计算机"
+    hint: "关闭后，远程桌面按钮只打开连接窗口，不自动连接。"
+  terminal:
+    hint: "选择 Terminal 按钮默认启动哪个终端：自动优先 Windows Terminal，其次是已安装的第三方终端，最后是系统控制台。"
+    auto: "自动（优先 Windows Terminal）"
+    system: "系统控制台（PowerShell）"
   language:
     hint: "立即生效：HUD 按钮文字和本窗口会切换到所选语言。"
   about:

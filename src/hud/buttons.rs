@@ -30,11 +30,10 @@ pub enum ButtonId {
     WindowFocus,
     #[strum(props(BadgeColor = "Orange"))]
     WindowsTop,
-    #[strum(to_string = "Hub Theme")]
-    HubTheme,
-    Alacritty,
     Terminal,
     Explorer,
+    TaskManager,
+    RemoteDesktop,
     Settings,
     Keycast,
     Hide,
@@ -75,8 +74,6 @@ pub enum Action {
     Continue,
     /// Shut the overlay down.
     Quit,
-    /// Switch to the next gradient colour scheme.
-    NextScheme,
     /// Toggle always-on-top on the focused window.
     ToggleTopmost,
     /// Maximise the focused window (or shrink a maximised one to 80%, centred).
@@ -86,12 +83,16 @@ pub enum Action {
     /// Toggle overlay mode on the focused window (click-through, 80% opaque,
     /// topmost without a border).
     ToggleOverlay,
-    /// Open Alacritty with its default configuration.
-    LaunchAlacritty,
-    /// Open a terminal running PowerShell.
+    /// Open a terminal: Windows Terminal first, then any installed
+    /// third-party terminal, then the classic Windows console.
     LaunchTerminal,
     /// Open File Explorer.
     LaunchExplorer,
+    /// Open Task Manager.
+    LaunchTaskManager,
+    /// Open Remote Desktop Connection (connecting to the last saved computer
+    /// when `hud.remote_auto_connect` is on).
+    LaunchRemoteDesktop,
     /// Open the settings window.
     OpenSettings,
 }
@@ -120,10 +121,10 @@ impl ButtonId {
             | ButtonId::WindowsOverlay
             | ButtonId::WindowFocus
             | ButtonId::WindowsTop => "button.window.label",
-            ButtonId::HubTheme => "button.theme.label",
-            ButtonId::Alacritty => "button.alacritty.label",
             ButtonId::Terminal => "button.terminal.label",
             ButtonId::Explorer => "button.explorer.label",
+            ButtonId::TaskManager => "button.taskmanager.label",
+            ButtonId::RemoteDesktop => "button.remote.label",
             ButtonId::Settings => "button.settings.label",
             ButtonId::Keycast => "button.keycast.label",
             ButtonId::Hide => "button.hide.label",
@@ -169,11 +170,11 @@ impl ButtonId {
             ButtonId::WindowMaximize => return Action::ToggleMaximize,
             ButtonId::WindowsTransparent => return Action::CycleTransparency,
             ButtonId::WindowsOverlay => return Action::ToggleOverlay,
-            ButtonId::HubTheme => return Action::NextScheme,
             ButtonId::Exit => return Action::Quit,
-            ButtonId::Alacritty => return Action::LaunchAlacritty,
             ButtonId::Terminal => return Action::LaunchTerminal,
             ButtonId::Explorer => return Action::LaunchExplorer,
+            ButtonId::TaskManager => return Action::LaunchTaskManager,
+            ButtonId::RemoteDesktop => return Action::LaunchRemoteDesktop,
             ButtonId::Settings => return Action::OpenSettings,
             _ => log::info!("[action] {:?}", self),
         }

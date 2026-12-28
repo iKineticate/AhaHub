@@ -2,15 +2,15 @@
 //!
 //! The Slint UI owns the [`ThemeScheme`] enum (see `ui/theme.slint`); this
 //! module bridges it to the rest of the app: a stable id for the config file
-//! (`scheme = "candy"`), a display name for the settings window, the index the
-//! settings window's list uses, and the cycling order of the Hub Theme button.
+//! (`scheme = "candy"`), a display name for the settings window and the index
+//! the settings window's list uses.
 //!
 //! Every function matches on the enum without a catch-all arm, so adding a
-//! variant is a compile error until its id, name and cycle position are set.
+//! variant is a compile error until its id, name and index are set.
 
 use crate::ThemeScheme;
 
-/// Every scheme, in the order the Hub Theme button cycles through them.
+/// Every scheme, in the order the settings window lists them.
 pub const ALL: [ThemeScheme; 5] = [
     ThemeScheme::Aurora,
     ThemeScheme::Candy,
@@ -87,17 +87,6 @@ pub fn names() -> impl Iterator<Item = String> {
     ALL.into_iter().map(display_name)
 }
 
-/// The scheme after `scheme` in the cycle.
-pub fn next(scheme: ThemeScheme) -> ThemeScheme {
-    match scheme {
-        ThemeScheme::Aurora => ThemeScheme::Candy,
-        ThemeScheme::Candy => ThemeScheme::RosyCelestial,
-        ThemeScheme::RosyCelestial => ThemeScheme::Prism,
-        ThemeScheme::Prism => ThemeScheme::Pulse,
-        ThemeScheme::Pulse => ThemeScheme::Aurora,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,13 +100,6 @@ mod tests {
         assert_eq!(from_id("nope"), None);
         assert_eq!(at_index(-1), None);
         assert_eq!(at_index(ALL.len() as i32), None);
-    }
-
-    #[test]
-    fn next_cycles_through_every_scheme_in_order() {
-        for (position, scheme) in ALL.iter().enumerate() {
-            assert_eq!(next(*scheme), ALL[(position + 1) % ALL.len()]);
-        }
     }
 
     #[test]

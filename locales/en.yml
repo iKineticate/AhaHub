@@ -5,28 +5,23 @@ button:
   window:
     label: "Window"
   transparent:
-    label: "Window"
     badge: "Transparent"
   maximize:
-    label: "Window"
     badge: "Maximize"
   overlay:
-    label: "Window"
     badge: "Overlay"
   focus:
-    label: "Window"
     badge: "Focus"
   top:
-    label: "Window"
     badge: "Top"
-  theme:
-    label: "Hub Theme"
-  alacritty:
-    label: "Alacritty"
   terminal:
     label: "Terminal"
   explorer:
     label: "Explorer"
+  taskmanager:
+    label: "TaskMgr"
+  remote:
+    label: "Remote Desktop"
   settings:
     label: "Settings"
   keycast:
@@ -46,7 +41,9 @@ settings:
     maximize: "Window · Maximize"
     transparent: "Window · Transparent"
     overlay: "Window · Overlay"
+    terminal: "Terminal"
     hub: "Hub"
+    remote: "Remote Desktop"
     language: "Language"
     about: "About"
   top:
@@ -74,6 +71,13 @@ settings:
   hud:
     ripple: "Water ripple animation"
     margin: "Distance from right edge (logical px)"
+  remote:
+    auto: "Connect to the last saved computer automatically"
+    hint: "When off, the Remote Desktop row only opens the connection window, without connecting."
+  terminal:
+    hint: "Choose which terminal the Terminal row opens. Automatic prefers Windows Terminal, then an installed third-party terminal, then the system console."
+    auto: "Automatic (Windows Terminal)"
+    system: "System console (PowerShell)"
   language:
     hint: "Applies immediately: the HUD button labels and this window switch to the selected language."
   about:

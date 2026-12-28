@@ -84,6 +84,14 @@ pub struct HudSettings {
     pub scheme: String,
     /// Water-ripple animation over the HUD buttons (off by default).
     pub ripple: bool,
+    /// Remote Desktop row: connect to the most recently saved computer
+    /// automatically (off = just open the mstsc connection window). On by
+    /// default.
+    pub remote_auto_connect: bool,
+    /// Terminal row: which terminal to open. `"auto"` prefers Windows Terminal,
+    /// then an installed third-party terminal, then the system console;
+    /// otherwise one of the ids from `crate::launcher::terminal_choices`.
+    pub terminal: String,
 }
 
 impl Default for HudSettings {
@@ -94,6 +102,8 @@ impl Default for HudSettings {
             screen_margin: 16,
             scheme: crate::theme::id(crate::theme::DEFAULT).into(),
             ripple: false,
+            remote_auto_connect: true,
+            terminal: "auto".into(),
         }
     }
 }
@@ -131,6 +141,9 @@ impl Config {
             self.hud.scheme = crate::theme::id(crate::theme::DEFAULT).into();
         }
         let defaults = Config::default();
+        if !crate::launcher::is_known_terminal(&self.hud.terminal) {
+            self.hud.terminal = defaults.hud.terminal.clone();
+        }
         // `f64::clamp` keeps NaN as NaN, and TOML accepts `nan` / `inf`, so
         // check finiteness before clamping anything.
         self.border.thickness = finite(self.border.thickness, defaults.border.thickness, 1.0, 12.0);
@@ -235,6 +248,14 @@ pub fn set(name: &str, value: i32) -> Config {
             "hud.flow_fps" => config.hud.flow_fps = value,
             "hud.flow_speed" => config.hud.flow_speed = float / 100.0,
             "hud.ripple" => config.hud.ripple = value != 0,
+            "hud.remote_auto_connect" => config.hud.remote_auto_connect = value != 0,
+            "hud.terminal" => {
+                let choices = crate::launcher::terminal_choices();
+                config.hud.terminal = usize::try_from(value)
+                    .ok()
+                    .and_then(|index| choices.get(index).map(|(id, _)| (*id).to_string()))
+                    .unwrap_or_else(|| "auto".into());
+            }
             "hud.screen_margin" => config.hud.screen_margin = value,
             // The settings window's scheme list reports the list index.
             "hud.scheme" => config.hud.scheme = crate::theme::id_at(value).into(),
@@ -334,6 +355,21 @@ mod tests {
         assert_eq!(hud.flow_interval(), Duration::from_nanos(16_666_666));
         hud.flow_fps = 120;
         assert_eq!(hud.flow_interval(), Duration::from_nanos(8_333_333));
+    }
+
+    #[test]
+    fn remote_auto_connect_is_on_by_default() {
+        assert!(HudSettings::default().remote_auto_connect);
+    }
+
+    #[test]
+    fn terminal_defaults_to_auto_and_rejects_unknown_ids() {
+        assert_eq!(HudSettings::default().terminal, "auto");
+        let mut config = Config::default();
+        config.hud.terminal = "definitely-not-a-terminal".into();
+        assert_eq!(config.clone().sanitized().hud.terminal, "auto");
+        config.hud.terminal = "alacritty".into();
+        assert_eq!(config.sanitized().hud.terminal, "alacritty");
     }
 
     #[test]

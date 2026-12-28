@@ -204,7 +204,7 @@ fn main() -> Result<()> {
                 return;
             };
 
-            match hud::actions::run(id, &ui, &settings_window) {
+            match hud::actions::run(id, &ui) {
                 hud::actions::Outcome::OpenSettings => {
                     // One settings window at a time: a second press replaces
                     // the open one, which also refreshes its values.

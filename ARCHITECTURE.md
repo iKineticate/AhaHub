@@ -34,7 +34,7 @@ ahahub/
    ├─ main.rs                  初始化、接线、定时器、启动预定位、run
    ├─ slint_window.rs          Slint 窗口 → HWND（唯一入口）
    ├─ i18n.rs                  语言表与 rust-i18n 封装
-   ├─ launcher.rs              启动外部程序 / 打开 URL
+├─ launcher/                 启动外部程序 / 打开 URL（mod.rs、terminal.rs、remote_desktop.rs）
    ├─ app/
    │  ├─ mod.rs                claim_single_instance（互斥量与 UIAccess 的顺序）
    │  ├─ single_instance.rs    全局互斥量
@@ -105,7 +105,7 @@ AhaHub
 ├─ UI (Slint)
 │  ├─ main.slint       HUD 布局 / 按钮模型 / 宽度测量 / 入场
 │  ├─ button.slint     行组件：光晕、标签、徽标、悬停、入场动画
-│  ├─ settings.slint   设置窗口（导航 + 7 个页面 + 小组件）
+│  ├─ settings.slint   设置窗口（导航 + 9 个页面 + 小组件）
 │  └─ theme.slint      OKLCH 渐变引擎 + 5 套配色
 ├─ Rust
 │  ├─ main.rs          初始化、接线、定时器、预定位、run
@@ -113,7 +113,7 @@ AhaHub
 │  ├─ window          （目标窗口操作 + 边框）
 │  ├─ settings        （窗口 + config）
 │  ├─ app             （单实例 + UIAccess）
-│  ├─ launcher / i18n / slint_window / keycast(占位)
+│  ├─ launcher（mod / terminal / remote_desktop） / i18n / slint_window / keycast(占位)
 ├─ Win32 机制
 │  ├─ border 线程（四带窗口 + D2D + 逐像素 alpha）
 │  ├─ overlay_window（HUD/keycast 窗口样式 + keep_on_top）
@@ -244,10 +244,10 @@ flowchart TD
 | Window · Transparent | 透明度循环（100% → 高步 → 低步 → 100%） | `window/transparent.rs` | 对逐像素分层（`UpdateLayeredWindow`）窗口跳过并报错，不破坏其渲染 |
 | Window · Overlay | 穿透 + 透明度 + 置顶（无边框），再次点击退出 | `window/overlay_mode.rs`、`click_through.rs`、`layered.rs` | 同时只有一个 overlay 窗口；只撤销自己加的东西；进程退出/窗口关闭时 `release_overlay()` |
 | Window · Focus | 占位 | `hud/buttons.rs::run` → `Continue` | 只打 `[action]` 日志 |
-| Hub Theme | 切换到下一套渐变配色 | `ui/theme.slint`、`actions.rs::NextScheme` | 写入配置；设置窗口打开时立即预览 |
-| Alacritty | 启动 Alacritty | `launcher.rs` | `alacritty` 不在 PATH 时回退到 `C:\Program Files\Alacritty\alacritty.exe` |
-| Terminal | 优先 Windows Terminal，失败回退；先查 PATH 决定用 pwsh 还是 powershell | `launcher.rs` | `wt.exe` 对不存在的 shell 也会"成功"，所以先查 PATH |
-| Explorer | 打开资源管理器 | `launcher.rs` | `explorer.exe` |
+| Terminal | 打开设置里选择的默认终端；自动模式优先 Windows Terminal，其次本机已安装的第三方终端，最后经典系统控制台 | `launcher/terminal.rs`、`settings/config.rs`、`ui/settings.slint` | 配置键 `hud.terminal`（`auto` / `wt` / `alacritty` / `rio` / `warp` / `hyper` / `wezterm` / `tabby` / `terminus` / `conemu` / `cmder` / `mobaxterm` / `gitbash` / `system`）；设置窗口 Terminal 页列出“自动 + 本机已安装终端 + 系统控制台”；`auto` 或所选终端未安装时按 `wt.exe` → `THIRD_PARTY_TERMINALS`（先查 PATH 再查常见安装路径）→ `pwsh.exe` / `powershell.exe` / `cmd.exe`（新控制台窗口）回退 |
+| Explorer | 打开资源管理器 | `launcher/mod.rs` | `explorer.exe` |
+| TaskMgr | 打开任务管理器 | `launcher/mod.rs` | `taskmgr.exe` |
+| Remote Desktop | 打开远程桌面连接；默认自动连接上次保存的计算机 | `launcher/remote_desktop.rs` | 读取 `HKCU\Software\Microsoft\Terminal Server Client\Default` 的 `MRU0`（缺省回退 `Documents\Default.rdp` 的 `full address`），自动连接时 `mstsc.exe /v:<host>`；`hud.remote_auto_connect = false` 时只启动 `mstsc.exe`。同一目标的 mstsc 窗口仍开着时再点击只把该窗口提到前台：`LAST_RDP_LAUNCH` 保存子进程句柄与目标，`try_wait` 判活、按 pid 找可见顶层窗口；不会重复发起连接 |
 | Settings | 打开设置窗口 | `settings/mod.rs`、`settings/config.rs` | 见"设置窗口生命周期" |
 | Keycast | 占位 | `hud/buttons.rs` | `keycast/` 目前只有设计说明 |
 | Hide | 占位 | `hud/buttons.rs` | 只打日志 |
@@ -353,14 +353,13 @@ flowchart TD
 
 - Slint 的 `global`（`Theme`）**每个窗口一份**（生成的代码里每个窗口根组件各建一个 `SharedGlobals`），所以 HUD 的 `ui.global::<Theme>().set_scheme(...)` 不会自动带给设置窗口。设置窗口的 accent / 标题渐变同样读 `Theme.scheme`，必须显式同步：
   - `settings::fill()` 里按配置设置设置窗口的 `Theme.scheme`（打开、重置、设置变更、语言切换都会走它）；
-  - `hud/actions.rs::NextScheme`（HUD 的 Hub Theme 点击）里同步设置窗口的 `Theme.scheme` 和 `scheme_index`；
   - 在设置窗口里选方案：`setting-changed("hud.scheme", i)` → `fill()`（设置窗口）→ `on_changed`（HUD）。
 ## 构建与测试
 
 ```powershell
 cargo run                 # debug：带控制台、可被 GDI 截图（HUD 不设防截图）
 cargo build --release     # 无控制台；make_overlay 会设 WDA_EXCLUDEFROMCAPTURE
-cargo test                # 29 个单元测试（纯逻辑，不启动 UI）
+cargo test                # 33 个单元测试（纯逻辑，不启动 UI）
 cargo fmt -- --check
 ```
 
