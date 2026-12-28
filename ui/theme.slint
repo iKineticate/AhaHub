@@ -29,7 +29,7 @@ export global Theme {
     // Noise style of the flowing gradient (Settings: Hub → Noise style):
     // 0 = off (original three-stop gradients), 1 = liquid flow (default),
     // 2 = aurora, 3 = fine grain (tiled grain overlay, gradient stays smooth),
-    // 4 = marble swirl.
+    // 4 = marble swirl, 5 = wind over grass (directional gust waves).
     in-out property <int> noise-style: 1;
 
     // ---- sRGB <-> linear light ----
@@ -205,12 +205,12 @@ export global Theme {
 
     // ---- noise styles for the flowing gradient ----
     // `Theme.noise-style` selects the look: 1 Liquid flow, 2 Aurora, 4 Marble
-    // swirl use the 13-stop warped gradients (`noise-warps-gradient`); 0 Off
-    // and 3 Fine grain keep the original three-stop gradient (grain is a
-    // separate tiled Image in the row). The schemes and their 18 s flow stay
-    // unchanged.
+    // swirl and 5 Wind over grass use the 13-stop warped gradients
+    // (`noise-warps-gradient`); 0 Off and 3 Fine grain keep the original
+    // three-stop gradient (grain is a separate tiled Image in the row). The
+    // schemes and their 18 s flow stay unchanged.
     public pure function noise-warps-gradient(style: int) -> bool {
-        return style == 1 || style == 2 || style == 4;
+        return style == 1 || style == 2 || style == 4 || style == 5;
     }
     pure function noise-hash(ix: float, iy: float) -> float {
         let h = Math.sin((ix * 127.1 + iy * 311.7) * 1deg) * 43758.5453;
@@ -262,6 +262,20 @@ export global Theme {
             let r = noise-fbm(px-m * 1.9 + q * 3.4 + 8.0, py-m * 1.9 - q * 2.8 - 5.0) - 0.5;
             let shift-m = q * 0.34 + r * 0.13;
             return paper-color(u + shift-m / spatial, v, t, scheme);
+        }
+        if noise-style == 5 {
+            // Wind over grass: directional gust waves sweep across the field;
+            // low-frequency turbulence bends their phase (irregular gust
+            // fronts) and a finer layer ripples the crests like bending grass.
+            // The crests also catch a soft white light sheen.
+            let gust = noise-fbm(u * 2.2 + 3.1 + drift-x * 0.7, v * 2.2 - 1.7 + drift-y * 0.7) - 0.5;
+            let ripple = noise-fbm(u * 6.0 + drift-x, v * 6.0 + drift-y) - 0.5;
+            let phase = u * 3.0 + v * 1.5 - t / 30.0 * 2.0 + gust * 0.85 + ripple * 0.35;
+            let wave = Math.sin(phase * 360deg);
+            let crest = 0.5 + 0.5 * wave;
+            let shift-w = 0.05 * wave + 0.04 * ripple;
+            let colored = paper-color(u + shift-w / spatial, v, t, scheme);
+            return #ffffff.mix(colored, crest * 0.12);
         }
         // Liquid flow (style 1, also the fallback for unknown styles): a slow,
         // low-frequency noise shifts the gradient *phase* by a fraction of one

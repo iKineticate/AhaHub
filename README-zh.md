@@ -139,7 +139,7 @@ assets/                 打包资源
 | hud | `flow_speed` | 1.0 | 渐变流动速度倍率（0.1–5.0） |
 | hud | `screen_margin` | 16 | HUD 距屏幕右边缘的距离（逻辑像素，按 HUD 窗口 DPI 缩放） |
 | hud | `scheme` | `aurora` | 渐变配色方案 id：`aurora`、`candy`、`rosy-celestial`、`prism`、`pulse`（在设置的 Hub 页选择；旧的数字值在读取时会自动迁移） |
-| hud | `noise_style` | `liquid` | 流动渐变的噪音风格：`none`、`liquid`（液体流动）、`aurora`（极光光幕）、`grain`（平铺细颗粒叠加）、`marble`（大理石流纹）；旧布尔键 `gradient_noise` 读取时迁移（`false` → `none`，`true` → `liquid`） |
+| hud | `noise_style` | `liquid` | 流动渐变的噪音风格：`none`、`liquid`（液体流动）、`aurora`（极光光幕）、`grain`（平铺细颗粒叠加）、`marble`（大理石流纹）、`wind`（草浪风：方向性阵风波 + 湍流扰动）；旧布尔键 `gradient_noise` 读取时迁移（`false` → `none`，`true` → `liquid`） |
 | hud | `remote_auto_connect` | `true` | 远程桌面按钮自动连接上次保存的计算机（即 `mstsc` 最近一条记录）；`false` 时只打开连接窗口 |
 | hud | `terminal` | `auto` | Terminal 按钮默认终端：`auto`、`wt`、`alacritty`、`rio`、`warp`、`hyper`、`wezterm`、`tabby`、`terminus`、`conemu`、`cmder`、`mobaxterm`、`gitbash`、`system`；`auto` 或所选终端未安装时按 Windows Terminal → 已安装第三方终端 → 系统控制台回退 |
 

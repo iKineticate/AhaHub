@@ -144,7 +144,7 @@ Every change applies immediately and is written to `%APPDATA%\ahahub\config.toml
 | hud | `flow_speed` | 1.0 | flow speed multiplier (0.1–5.0) |
 | hud | `screen_margin` | 16 | distance from the right screen edge (logical px, scaled by the HUD window's DPI) |
 | hud | `scheme` | `aurora` | gradient scheme id: `aurora`, `candy`, `rosy-celestial`, `prism`, `pulse` (chosen on the Hub page of the settings; old numeric values are migrated on load) |
-| hud | `noise_style` | `liquid` | noise style of the flowing gradient: `none`, `liquid` (liquid flow), `aurora` (soft light veils), `grain` (tiled fine grain overlay), `marble` (swirl); the old boolean `gradient_noise` is migrated on load (`false` → `none`, `true` → `liquid`) |
+| hud | `noise_style` | `liquid` | noise style of the flowing gradient: `none`, `liquid` (liquid flow), `aurora` (soft light veils), `grain` (tiled fine grain overlay), `marble` (swirl), `wind` (wind over grass: directional gust waves with turbulence); the old boolean `gradient_noise` is migrated on load (`false` → `none`, `true` → `liquid`) |
 | hud | `remote_auto_connect` | `true` | Remote Desktop row connects to the most recently saved computer (the last `mstsc` entry); `false` only opens the connection window |
 | hud | `terminal` | `auto` | Terminal row: `auto`, `wt`, `alacritty`, `rio`, `warp`, `hyper`, `wezterm`, `tabby`, `terminus`, `conemu`, `cmder`, `mobaxterm`, `gitbash`, `system`; `auto` and an uninstalled choice fall back to Windows Terminal → installed third-party terminal → system console |
 

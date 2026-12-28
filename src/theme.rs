@@ -89,8 +89,8 @@ pub fn names() -> impl Iterator<Item = String> {
 
 /// Noise styles offered in the settings, in display order. The list order must
 /// match the `Theme.noise-style` integers in `ui/theme.slint`
-/// (0 none, 1 liquid, 2 aurora, 3 grain, 4 marble).
-pub const NOISE_STYLES: [&str; 5] = ["none", "liquid", "aurora", "grain", "marble"];
+/// (0 none, 1 liquid, 2 aurora, 3 grain, 4 marble, 5 wind).
+pub const NOISE_STYLES: [&str; 6] = ["none", "liquid", "aurora", "grain", "marble", "wind"];
 
 /// The noise style used when the config has no (valid) value.
 pub const DEFAULT_NOISE_STYLE: &str = "liquid";
@@ -102,6 +102,7 @@ fn noise_name_key(id: &str) -> &'static str {
         "aurora" => "noise.style.aurora",
         "grain" => "noise.style.grain",
         "marble" => "noise.style.marble",
+        "wind" => "noise.style.wind",
         _ => "noise.style.liquid",
     }
 }
